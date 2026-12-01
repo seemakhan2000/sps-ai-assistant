@@ -1,6 +1,10 @@
-
 import mongoose from "mongoose";
 import Session from "../models/Session.js";
+import { Answer, TranscriptLine } from "../models/Answer.model.js";
+import SessionNote from "../models/SessionNote.js";
+
+/* A live session older than this is closed automatically. */
+const LIVE_EXPIRY_MS = 30 * 60 * 1000;
 
 /**
  * Local async handler
@@ -113,6 +117,24 @@ export const createSession = asyncHandler(async (req, res) => {
  */
 export const getSessions = asyncHandler(async (req, res) => {
   const userId = getUserId(req);
+
+  // Auto-close live sessions that have been running longer than 30 minutes.
+  await Session.updateMany(
+    {
+      userId,
+      state: "live",
+      startedAt: { $lt: new Date(Date.now() - LIVE_EXPIRY_MS) }
+    },
+    [
+      {
+        $set: {
+          state: "ended",
+          endedAt: { $add: ["$startedAt", LIVE_EXPIRY_MS] },
+          lastLeftAt: { $add: ["$startedAt", LIVE_EXPIRY_MS] }
+        }
+      }
+    ]
+  );
 
   const {
     mode,
@@ -359,7 +381,13 @@ export const endSession = asyncHandler(async (req, res) => {
   });
 });
 
-/** DELETE SESSION**/
+/**
+ * DELETE SESSION
+ * DELETE /api/sessions/:id
+ *
+ * Works for any state (also stuck live sessions) and removes
+ * the answers, transcript and AI notes that belong to it.
+ */
 export const deleteSession = asyncHandler(async (req, res) => {
   const userId = getUserId(req);
   const { id } = req.params;
@@ -375,12 +403,11 @@ export const deleteSession = asyncHandler(async (req, res) => {
     throw new AppError("Session not found.", 404);
   }
 
-  if (session.state === "live") {
-    throw new AppError(
-      "A live session cannot be deleted. End it first.",
-      409
-    );
-  }
+  await Promise.all([
+    Answer.deleteMany({ sessionId: session._id, userId }),
+    TranscriptLine.deleteMany({ sessionId: session._id, userId }),
+    SessionNote.deleteMany({ sessionId: session._id, userId })
+  ]);
 
   await session.deleteOne();
 

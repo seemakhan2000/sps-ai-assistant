@@ -7,14 +7,17 @@ import { Bot, Video, X } from "lucide-react";
 import AppShell from "@/src/components/layout/Appshell";
 import type { DocumentItem } from "@/src/features/documents/utils/types";
 
+import { apiFetch } from "@/src/features/lib/api";
 import { documentService } from "@/src/features/services/document.service";
 import { sessionService } from "@/src/features/services/session.service";
 import { answerService } from "../utils/Answer.service";
+import {
+  transcribeService,
+  romanizeService,
+} from "../utils/transcribe.service";
 
 import { SESSION_ROUTES } from "../constants";
 import { useSessionFormOptions } from "../hooks/useSessionFormOptions";
-import { apiFetch } from "@/src/features/lib/api";
-import { transcribeService } from "../utils/transcribe.service";
 
 import type {
   CreateSessionPayload,
@@ -82,6 +85,7 @@ function formatDuration(ms: number) {
 
 function languageName(code?: string) {
   if (!code) return "-";
+  if (code === "ur-roman") return "Roman Urdu";
   try {
     return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
   } catch {
@@ -119,6 +123,8 @@ export default function CreateSessionPage({
   const [callDetails, setCallDetails] = useState<
     { label: string; value: string }[]
   >([]);
+
+  const [endError, setEndError] = useState("");
 
   const [sessionId, setSessionId] = useState("");
   const [createdValues, setCreatedValues] =
@@ -180,18 +186,27 @@ export default function CreateSessionPage({
     setShowConnect(false);
     setShowStart(true);
   }
+
   function handleConnect(stream: MediaStream, device: string) {
-  void device;
-  startedAtRef.current = Date.now();
+    void device;
+    startedAtRef.current = Date.now();
 
-  if (sessionId) {
-    apiFetch(`/sessions/${sessionId}/start`, { method: "POST" }).catch(() => {});
+    // Mark the session as live on the backend.
+    if (sessionId) {
+      apiFetch(`/sessions/${sessionId}/start`, { method: "POST" }).catch(
+        (err) => {
+          // 409 = already live, not a problem
+          if ((err as { status?: number })?.status !== 409) {
+            console.error("Failed to start session:", err);
+          }
+        }
+      );
+    }
+
+    setLiveStream(stream);
+    setShowConnect(false);
+    setShowLive(true);
   }
-
-  setLiveStream(stream);
-  setShowConnect(false);
-  setShowLive(true);
-}
 
   /* -----------------------------------------------
      Exit flow
@@ -224,26 +239,28 @@ export default function CreateSessionPage({
     setLiveStream(null);
     router.push(SESSION_ROUTES.afterCreate);
   }
-async function handleEndSession() {
-  liveStream?.getTracks().forEach((t) => t.stop());
 
-  try {
-    await apiFetch(`/sessions/${sessionId}/end`, { method: "POST" });
-  } catch (err) {
-    const status = (err as { status?: number })?.status;
+  async function handleEndSession() {
+    liveStream?.getTracks().forEach((t) => t.stop());
 
-    // 409 = session already ended (ya start nahi hua). Ye masla nahi, ignore karein.
-    if (status === 409) {
-      console.warn("Session already ended or was not started.");
-      return;
+    try {
+      await apiFetch(`/sessions/${sessionId}/end`, { method: "POST" });
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+
+      // 409 = already ended or never started. Not a real problem.
+      if (status === 409) {
+        console.warn("Session already ended or was not started.");
+        return;
+      }
+
+      console.error("Failed to end session:", err);
+      setEndError(
+        "The session could not be marked as ended. It may still show as live."
+      );
+      setTimeout(() => setEndError(""), 5000);
     }
-
-    console.error("Failed to end session:", err);
-    setSubmitError(
-      "The session could not be marked as ended. It may still show as live."
-    );
   }
-}
 
   function handleUpgrade() {
     router.push(SESSION_ROUTES.afterCreate);
@@ -425,32 +442,50 @@ async function handleEndSession() {
         />
       )}
 
-    {showLive && createdValues && (
-  <LiveSession
-    stream={liveStream}
-    language={createdValues.language}
-    durationSeconds={600}
-    planLabel="Free"
-    title="SPS AI Assistant"
-    onRequestAnswer={async (request) => {
-      if (!sessionId) throw new Error("Session ID is missing.");
-      const result = await answerService.ask(sessionId, request);
-      return result.answer;
-    }}
-    onTranscribeAudio={async (payload) => {
-      if (!sessionId) return "";
-      const res = await transcribeService.chunk(sessionId, payload);
-      return res.text;
-    }}
-    onTranscriptLine={(text) => {
-      setTranscript((prev) => [...prev, text]);
+      {showLive && createdValues && (
+        <LiveSession
+          stream={liveStream}
+          language={createdValues.language}
+          durationSeconds={600}
+          planLabel="Free"
+          title="SPS AI Assistant"
+          onRequestAnswer={async (request) => {
+            if (!sessionId) throw new Error("Session ID is missing.");
+            const result = await answerService.ask(sessionId, request);
+            return result.answer;
+          }}
+          onTranscribeAudio={async (payload) => {
+            if (!sessionId) return "";
+            const res = await transcribeService.chunk(sessionId, payload);
+            return res.text;
+          }}
+          onRomanize={async (text) => {
+            if (!sessionId) return text;
+            const res = await romanizeService.text(sessionId, text);
+            return res.text;
+          }}
+          onTranscriptLine={(text) => {
+            setTranscript((prev) => [...prev, text]);
 
-      if (!sessionId || !createdValues.saveTranscript) return;
-      answerService.saveTranscript(sessionId, [text]).catch(() => {});
-    }}
-    onExit={handleExitLive}
-  />
-)}
+            if (!sessionId || !createdValues.saveTranscript) return;
+
+            answerService
+              .saveTranscript(sessionId, [text])
+              .catch((err) => console.error("Transcript save failed:", err));
+          }}
+          onExit={handleExitLive}
+        />
+      )}
+
+      {endError && (
+        <p
+          role="alert"
+          className="fixed bottom-4 left-1/2 z-[400] -translate-x-1/2 rounded-lg bg-red-600 px-4 py-2 text-[14px] text-white shadow-lg"
+        >
+          {endError}
+        </p>
+      )}
+
       {showWrapUp && createdValues && (
         <SessionWrapUp
           sessionId={sessionId}
@@ -459,7 +494,11 @@ async function handleEndSession() {
           transcript={transcript}
           details={callDetails}
           onCancel={() => setShowWrapUp(false)}
-          onLeave={finishWrapUp}
+          onLeave={async () => {
+            // Leaving also ends the session so it is saved as Completed.
+            await handleEndSession();
+            finishWrapUp();
+          }}
           onEnd={handleEndSession}
           onFinish={finishWrapUp}
           onAnswerFeedback={async (rating) => {

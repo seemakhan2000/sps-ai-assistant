@@ -30,6 +30,9 @@ type ModeFilter = "all" | "interview" | "regular" | "mock";
 type Status = "ready" | "live" | "past";
 type View = "grid" | "list";
 
+/* A live session older than this is treated as finished. */
+const LIVE_EXPIRY_MS = 30 * 60 * 1000;
+
 const TABS: { value: ModeFilter; label: string; icon?: typeof Briefcase }[] = [
   { value: "all", label: "All" },
   { value: "interview", label: "Interview", icon: Briefcase },
@@ -64,7 +67,18 @@ const getId = (item: unknown) => field(item, ["id", "_id"]);
 function getStatus(item: unknown): Status {
   const value = field(item, ["status", "state"]).toLowerCase();
 
-  if (/\b(live|in[_ -]?progress|running|active)\b/.test(value)) return "live";
+  if (/\b(live|in[_ -]?progress|running|active)\b/.test(value)) {
+    // A "live" session that has been running too long is really finished.
+    const startedAt = new Date(
+      field(item, ["startedAt", "liveSince"])
+    ).getTime();
+
+    if (!Number.isNaN(startedAt) && Date.now() - startedAt > LIVE_EXPIRY_MS) {
+      return "past";
+    }
+
+    return "live";
+  }
 
   if (/\b(completed?|ended|finished|closed|past|expired)\b/.test(value)) {
     return "past";
@@ -97,6 +111,18 @@ function formatElapsed(startedAt: string, now: number) {
   const seconds = total % 60;
 
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
+}
+
+function formatSpan(startIso: string, endIso: string) {
+  const a = new Date(startIso).getTime();
+  const b = new Date(endIso).getTime();
+
+  if (Number.isNaN(a) || Number.isNaN(b) || b < a) return "";
+
+  const total = Math.round((b - a) / 1000);
+  const minutes = Math.floor(total / 60);
+
+  return minutes > 0 ? `${minutes}m ${total % 60}s` : `${total}s`;
 }
 
 const cap = (value: string) =>
@@ -226,7 +252,22 @@ function SessionCard({
   );
 
   const startedAt = field(session, ["startedAt", "liveSince"]);
+  const endedAt = field(session, ["endedAt"]);
   const elapsed = startedAt ? formatElapsed(startedAt, now) : "";
+
+  // Duration of a finished session. For expired sessions without endedAt,
+  // the call is capped at the 30 minute limit.
+  const pastDuration =
+    startedAt && endedAt
+      ? formatSpan(startedAt, endedAt)
+      : startedAt
+        ? formatSpan(
+            startedAt,
+            new Date(
+              new Date(startedAt).getTime() + LIVE_EXPIRY_MS
+            ).toISOString()
+          )
+        : "";
 
   const statusNode =
     status === "live" ? (
@@ -246,7 +287,7 @@ function SessionCard({
           Completed
         </p>
         <p className="text-[13px] text-[#64748B]">
-          {field(session, ["duration", "usage"]) || "Session ended"}
+          {pastDuration || "Session ended"}
         </p>
       </div>
     ) : (
@@ -275,7 +316,9 @@ function SessionCard({
         ? "Please wait..."
         : status === "live"
           ? "Join session"
-          : "Start session"}
+          : status === "past"
+            ? "View details"
+            : "Start session"}
     </button>
   );
 
@@ -325,17 +368,7 @@ function SessionCard({
             </MenuItem>
           )}
 
-          {onDetails && (
-            <MenuItem
-              onClick={() => {
-                close();
-                onDetails();
-              }}
-            >
-              Details
-            </MenuItem>
-          )}
-
+         
           {onDelete && (
             <MenuItem
               danger
@@ -556,6 +589,8 @@ export default function SessionsBoard({
 
   const hasLive = list.some((item) => getStatus(item) === "live");
 
+  // Re-check every second while a session is live, so a live card
+  // turns into "Completed" by itself after 30 minutes.
   useEffect(() => {
     if (!hasLive) return;
 
@@ -601,7 +636,8 @@ export default function SessionsBoard({
 
       return newestFirst ? second - first : first - second;
     });
-  }, [list, tab, query, newestFirst]);
+    // `now` is included so statuses refresh when a live session expires.
+  }, [list, tab, query, newestFirst, now]);
 
   const active = visible.filter((item) => getStatus(item) !== "past");
   const past = visible.filter((item) => getStatus(item) === "past");
@@ -643,6 +679,10 @@ export default function SessionsBoard({
       >
         {items.map((item, index) => {
           const id = getId(item);
+          const status = getStatus(item);
+
+          const openDetails = () =>
+            onDetails ? onDetails(id) : setDetailsFor(item);
 
           return (
             <SessionCard
@@ -651,24 +691,19 @@ export default function SessionsBoard({
               view={view}
               now={now}
               busy={Boolean(busyId) && String(busyId) === id}
-              onOpen={() => setLaunching(item)}
+              // Finished sessions open their details, not the launcher.
+              onOpen={() =>
+                status === "past" ? openDetails() : setLaunching(item)
+              }
               onToggleTranscript={() => callToggle(item)}
-              onDetails={
-                onDetails ? () => onDetails(id) : () => setDetailsFor(item)
-              }
+              onDetails={openDetails}
               onEdit={
-                getStatus(item) === "ready"
-                  ? () => setEditing(item)
-                  : undefined
+                status === "ready" ? () => setEditing(item) : undefined
               }
-              onDelete={
-                getStatus(item) === "live"
-                  ? undefined
-                  : () => {
-                      setDeleteError("");
-                      setDeleting(item);
-                    }
-              }
+              onDelete={() => {
+                setDeleteError("");
+                setDeleting(item);
+              }}
             />
           );
         })}
@@ -906,8 +941,8 @@ export default function SessionsBoard({
 
             <p className="mt-1.5 text-[14px] leading-5 text-[#475569]">
               &quot;{field(deleting, ["company", "role"]) || "This session"}
-              &quot; will be permanently deleted along with its saved answers
-              and transcript. This cannot be undone.
+              &quot; will be permanently deleted along with its saved answers,
+              transcript and AI notes. This cannot be undone.
             </p>
 
             {deleteError && (

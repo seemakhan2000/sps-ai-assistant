@@ -1,4 +1,3 @@
-
 import http from "node:http";
 
 import express from "express";
@@ -116,7 +115,9 @@ const apiLimiter = rateLimit({
   limit: 200,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  skip: (req) => req.path.endsWith("/transcribe"),
+  // Audio chunks and Roman Urdu conversion have their own limiter.
+  skip: (req) =>
+    req.path.endsWith("/transcribe") || req.path.endsWith("/romanize"),
   message: {
     success: false,
     message: "Too many requests. Please try again later."

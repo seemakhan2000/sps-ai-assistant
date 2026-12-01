@@ -109,6 +109,14 @@ function buildSystemPrompt(session) {
     }
   }
 
+  if (session.reviewMode) {
+    parts.push(
+      "The call has already ended. The user is reviewing it afterwards. " +
+        "Answer using the call transcript provided and mention what was actually said. " +
+        "If the transcript is empty, say that no call was recorded."
+    );
+  }
+
   if (session.instructions) {
     parts.push(
       `Additional instructions from the user:\n${session.instructions}`
@@ -162,6 +170,7 @@ export async function askAnswer(req, res) {
       transcript = "",
       image,
       language,
+      mode,
     } = req.body || {};
 
     if (typeof question !== "string" || !question.trim()) {
@@ -193,11 +202,32 @@ export async function askAnswer(req, res) {
       ? language
       : session.language || "en";
 
+    const isReview = mode === "review";
+
+    let conversation = String(transcript || "");
+
+    // Review mode: if the browser sent no transcript, use the saved one.
+    if (isReview && !conversation.trim()) {
+      const saved = await TranscriptLine.find({
+        sessionId: session._id,
+        userId,
+      })
+        .sort({ createdAt: -1 })
+        .limit(300)
+        .select("text")
+        .lean();
+
+      conversation = saved
+        .reverse()
+        .map((d) => d.text)
+        .join("\n");
+    }
+
     const parts = [
       {
         text:
-          (transcript
-            ? `Recent conversation:\n${String(transcript).slice(-6000)}\n\n`
+          (conversation
+            ? `${isReview ? "Call transcript" : "Recent conversation"}:\n${conversation.slice(isReview ? -12000 : -6000)}\n\n`
             : "") + `Question:\n${question.trim()}`,
       },
     ];
@@ -215,6 +245,7 @@ export async function askAnswer(req, res) {
         systemInstruction: buildSystemPrompt({
           ...session.toObject(),
           language: answerLanguage,
+          reviewMode: isReview,
         }),
         temperature: 0.4,
       },

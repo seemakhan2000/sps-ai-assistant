@@ -1,7 +1,9 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AudioLines,
   ChevronDown,
   Clock,
   Globe,
@@ -42,18 +44,22 @@ type Props = {
   durationSeconds?: number;
   planLabel?: string;
   title?: string;
-  /** Connect your AI backend here. Return the answer text. */
   onRequestAnswer?: (request: AnswerRequest) => Promise<string>;
-  /** Send a tab-audio chunk to speech-to-text. Return the transcript text. */
   onTranscribeAudio?: (request: TranscribeRequest) => Promise<string>;
-  /** Convert Urdu script text to Roman Urdu. Return the converted text. */
   onRomanize?: (text: string) => Promise<string>;
-  /** Called for every final transcript line (use it to save to the DB). */
   onTranscriptLine?: (text: string) => void;
   onExit: () => void;
 };
 
-type Line = { id: number; text: string };
+type Speaker = "interviewer" | "you";
+
+type Line = {
+  id: number;
+  text: string;
+  speaker: Speaker;
+  time: string;
+  isQuestion: boolean;
+};
 
 type AnswerItem = {
   id: number;
@@ -85,26 +91,21 @@ const LANGUAGES = [
 ];
 
 const ghostBtn =
-  "flex h-10 items-center gap-2 rounded-lg border border-[#1F2F5E] bg-[#0C1738]/90 px-4 text-[14px] font-medium text-[#DCE4FA] backdrop-blur transition hover:bg-[#15275A] disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-10 items-center gap-2 rounded-lg border border-white/15 bg-black/60 px-4 text-[14px] font-medium text-[#E5E7EB] backdrop-blur transition hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-50";
 
-/* Tab audio is cut into chunks of this length and sent to the backend. */
 const CHUNK_MS = 5000;
-/* Chunks quieter than this (0-128 scale) are treated as silence and skipped. */
 const SILENCE_THRESHOLD = 3;
 
 /* -------------------------------------------------
-   Question detection (English, Roman Urdu, Urdu)
+   Helpers
 ------------------------------------------------- */
 
-/* English: question starters at the beginning of a sentence */
 const EN_RE =
   /(^|[.!?]\s+)(what|why|how|when|where|who|whom|whose|which|can|could|do|does|did|is|are|was|were|will|would|should|shall|may|might|have|has|had|tell me|explain|describe|define|compare|walk me|give me|difference|list|name)\b/i;
 
-/* Roman Urdu / Hindi: question words anywhere in the sentence */
 const ROMAN_RE =
   /\b(kya|kia|kiya|kyun|kyon|kyu|kiyun|kaise|kaisay|kese|kesay|kaisa|kaisi|kab|kahan|kaha|kidhar|kaun|kon|kis|kisko|kisne|kitna|kitni|kitne|konsa|kaunsa|konsi|kaunsi|batao|bataiye|bataen|batain|bata|samjhao|samjhaiye|samjhain|farq|fark|matlab)\b/i;
 
-/* Urdu / Arabic script */
 const URDU_RE =
   /[؟?]|(کیا|کیوں|کیسے|کیسا|کیسی|کب|کہاں|کون|کس|کتنا|کتنی|کتنے|کونسا|کونسی|بتائیں|بتاؤ|بتائیے|سمجھائیں|سمجھاؤ|فرق|مطلب)/;
 
@@ -120,18 +121,64 @@ function looksLikeQuestion(text: string) {
 function formatTime(total: number) {
   const m = Math.floor(total / 60);
   const s = total % 60;
+
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function clockTime() {
+  return new Date().toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+
     reader.onloadend = () => {
       const result = String(reader.result || "");
       resolve(result.split(",")[1] || "");
     };
+
     reader.onerror = () => reject(new Error("Unable to read audio."));
     reader.readAsDataURL(blob);
+  });
+}
+
+/* -------------------------------------------------
+   WebRTC Share View helper
+------------------------------------------------- */
+
+function waitForShareIce(pc: RTCPeerConnection) {
+  return new Promise<void>((resolve) => {
+    if (pc.iceGatheringState === "complete") {
+      resolve();
+      return;
+    }
+
+    const handleChange = () => {
+      if (pc.iceGatheringState === "complete") {
+        pc.removeEventListener(
+          "icegatheringstatechange",
+          handleChange
+        );
+        resolve();
+      }
+    };
+
+    pc.addEventListener(
+      "icegatheringstatechange",
+      handleChange
+    );
+
+    setTimeout(() => {
+      pc.removeEventListener(
+        "icegatheringstatechange",
+        handleChange
+      );
+      resolve();
+    }, 8000);
   });
 }
 
@@ -152,7 +199,10 @@ export default function LiveSession({
   onTranscriptLine,
   onExit,
 }: Props) {
-  const [stream, setStream] = useState<MediaStream | null>(initialStream);
+  const [stream, setStream] = useState<MediaStream | null>(
+    initialStream
+  );
+
   const [audioOn, setAudioOn] = useState(true);
   const [lang, setLang] = useState(language);
   const [remaining, setRemaining] = useState(durationSeconds);
@@ -167,26 +217,43 @@ export default function LiveSession({
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shareViewOpen, setShareViewOpen] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const videoWrapRef = useRef<HTMLDivElement>(null);
+
   const recRef = useRef<RecognitionLike | null>(null);
   const wantListeningRef = useRef(false);
   const tabCleanupRef = useRef<(() => void) | null>(null);
+
   const idRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(initialStream);
   const linesRef = useRef<Line[]>([]);
   const autoAnswerRef = useRef(autoAnswer);
   const langRef = useRef(lang);
-  const requestRef = useRef<(q: string, image?: string) => void>(() => {});
+
+  const requestRef = useRef<(q: string, image?: string) => void>(
+    () => {}
+  );
+
   const transcriptCbRef = useRef(onTranscriptLine);
-  transcriptCbRef.current = onTranscriptLine;
   const transcribeRef = useRef(onTranscribeAudio);
-  transcribeRef.current = onTranscribeAudio;
   const romanizeRef = useRef(onRomanize);
-  romanizeRef.current = onRomanize;
+
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const answersEndRef = useRef<HTMLDivElement>(null);
+
+  // Separate Share View references
+  const shareChannelRef = useRef<BroadcastChannel | null>(null);
+  const sharePeerRef = useRef<RTCPeerConnection | null>(null);
+  const sharePopupRef = useRef<Window | null>(null);
+  const outgoingShareStreamRef = useRef<MediaStream | null>(null);
+
+  transcriptCbRef.current = onTranscriptLine;
+  transcribeRef.current = onTranscribeAudio;
+  romanizeRef.current = onRomanize;
+
+  /* ---------------- State synchronization ---------------- */
 
   useEffect(() => {
     autoAnswerRef.current = autoAnswer;
@@ -198,57 +265,92 @@ export default function LiveSession({
 
   useEffect(() => {
     linesRef.current = lines;
-    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    transcriptEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+    });
   }, [lines, interim]);
 
   useEffect(() => {
-    answersEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    answersEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+    });
   }, [answers]);
 
   useEffect(() => {
     if (!notice) return;
+
     const timer = setTimeout(() => setNotice(""), 5000);
+
     return () => clearTimeout(timer);
   }, [notice]);
 
-  /* ---------------- Mic speech to text ---------------- */
-  /* (defined before changeTab so changeTab can stop it) */
+  /* ---------------- Transcript lines ---------------- */
 
-  const addLine = useCallback((rawText: string, alreadyRoman = false) => {
-    const id = ++idRef.current;
+  const addLine = useCallback(
+    (
+      rawText: string,
+      alreadyRoman = false,
+      speaker: Speaker = "interviewer"
+    ) => {
+      const id = ++idRef.current;
+      const time = clockTime();
 
-    const finish = (text: string) => {
-      setLines((previous) =>
-        previous.map((line) => (line.id === id ? { ...line, text } : line))
-      );
+      const finish = (text: string) => {
+        const question = looksLikeQuestion(text);
 
-      transcriptCbRef.current?.(text);
+        setLines((previous) =>
+          previous.map((line) =>
+            line.id === id
+              ? { ...line, text, isQuestion: question }
+              : line
+          )
+        );
 
-      if (autoAnswerRef.current && looksLikeQuestion(text)) {
-        requestRef.current(text);
+        transcriptCbRef.current?.(text);
+
+        if (
+          autoAnswerRef.current &&
+          question &&
+          speaker === "interviewer"
+        ) {
+          requestRef.current(text);
+        }
+      };
+
+      setLines((previous) => [
+        ...previous,
+        {
+          id,
+          text: rawText,
+          speaker,
+          time,
+          isQuestion: false,
+        },
+      ]);
+
+      if (
+        langRef.current === "ur-roman" &&
+        !alreadyRoman &&
+        romanizeRef.current
+      ) {
+        romanizeRef
+          .current(rawText)
+          .then((roman) => finish(roman || rawText))
+          .catch(() => finish(rawText));
+      } else {
+        finish(rawText);
       }
-    };
+    },
+    []
+  );
 
-    setLines((previous) => [...previous, { id, text: rawText }]);
-
-    if (
-      langRef.current === "ur-roman" &&
-      !alreadyRoman &&
-      romanizeRef.current
-    ) {
-      romanizeRef
-        .current(rawText)
-        .then((roman) => finish(roman || rawText))
-        .catch(() => finish(rawText));
-    } else {
-      finish(rawText);
-    }
-  }, []);
+  /* ---------------- Mic speech to text ---------------- */
 
   const stopListening = useCallback(() => {
     wantListeningRef.current = false;
     recRef.current?.stop();
     recRef.current = null;
+
     setListening(false);
     setInterim("");
   }, []);
@@ -267,19 +369,31 @@ export default function LiveSession({
 
     rec.continuous = true;
     rec.interimResults = true;
+
     rec.lang =
-      LANGUAGES.find((item) => item.value === langRef.current)?.code ??
-      "en-US";
+      LANGUAGES.find(
+        (item) => item.value === langRef.current
+      )?.code ?? "en-US";
 
     rec.onresult = (event) => {
       let interimText = "";
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (
+        let i = event.resultIndex;
+        i < event.results.length;
+        i++
+      ) {
         const result = event.results[i];
         const text = String(result[0].transcript).trim();
 
         if (result.isFinal) {
-          if (text) addLine(text);
+          if (text) {
+            const speaker: Speaker = tabCleanupRef.current
+              ? "you"
+              : "interviewer";
+
+            addLine(text, false, speaker);
+          }
         } else {
           interimText += `${text} `;
         }
@@ -291,24 +405,30 @@ export default function LiveSession({
     rec.onerror = (event) => {
       const error = String(event.error || "");
 
-      // Harmless: silence or a normal stop.
       if (error === "no-speech" || error === "aborted") return;
 
       wantListeningRef.current = false;
       setListening(false);
 
-      if (error === "not-allowed" || error === "service-not-allowed") {
+      if (
+        error === "not-allowed" ||
+        error === "service-not-allowed"
+      ) {
         setNotice(
           "Microphone permission was denied. Allow the mic in the browser address bar."
         );
       } else if (error === "audio-capture") {
-        setNotice("No microphone found, or another app is using it.");
+        setNotice(
+          "No microphone found, or another app is using it."
+        );
       } else if (error === "network") {
         setNotice(
           "Speech service could not be reached. Check your internet connection and try again."
         );
       } else {
-        setNotice(`Speech recognition error: ${error || "unknown"}.`);
+        setNotice(
+          `Speech recognition error: ${error || "unknown"}.`
+        );
       }
     };
 
@@ -333,7 +453,9 @@ export default function LiveSession({
     } catch {
       wantListeningRef.current = false;
       setListening(false);
-      setNotice("Could not start the microphone. Please try again.");
+      setNotice(
+        "Could not start the microphone. Please try again."
+      );
     }
   }, [addLine]);
 
@@ -349,53 +471,247 @@ export default function LiveSession({
     if (!stream) return;
 
     const track = stream.getVideoTracks()[0];
+
     const handleEnded = () => {
+      stopShareView();
       tabCleanupRef.current?.();
       setStream(null);
     };
 
     track?.addEventListener("ended", handleEnded);
 
-    return () => track?.removeEventListener("ended", handleEnded);
+    return () => {
+      track?.removeEventListener("ended", handleEnded);
+    };
   }, [stream]);
 
-  // Warn once if the shared stream has no audio.
   useEffect(() => {
-    if (stream && stream.getAudioTracks().length === 0) {
+    if (
+      stream &&
+      stream.getAudioTracks().length === 0
+    ) {
       setNotice(
         'No tab audio was shared. Click "Change tab", pick a Chrome Tab and tick "Also share tab audio".'
       );
     }
   }, [stream]);
 
+  /* ---------------- Separate Share View ---------------- */
+
+  function stopShareView() {
+    sharePeerRef.current?.close();
+    sharePeerRef.current = null;
+
+    shareChannelRef.current?.close();
+    shareChannelRef.current = null;
+
+    outgoingShareStreamRef.current
+      ?.getTracks()
+      .forEach((track) => track.stop());
+
+    outgoingShareStreamRef.current = null;
+
+    if (
+      sharePopupRef.current &&
+      !sharePopupRef.current.closed
+    ) {
+      sharePopupRef.current.close();
+    }
+
+    sharePopupRef.current = null;
+    setShareViewOpen(false);
+  }
+
+async function openShareView() {
+  const currentStream = streamRef.current;
+
+  if (!currentStream?.getVideoTracks().length) {
+    setNotice("Please connect a meeting tab first.");
+    return;
+  }
+
+  if (
+    sharePopupRef.current &&
+    !sharePopupRef.current.closed
+  ) {
+    sharePopupRef.current.focus();
+    setNotice("Share View is already open.");
+    return;
+  }
+
+  // Close any previous connection first.
+  sharePeerRef.current?.close();
+  sharePeerRef.current = null;
+
+  shareChannelRef.current?.close();
+  shareChannelRef.current = null;
+
+  // Create the channel before opening the popup.
+  const channel = new BroadcastChannel("sps-share-view");
+  shareChannelRef.current = channel;
+
+  let started = false;
+
+  // Listen for messages before opening the popup.
+  channel.onmessage = async (event) => {
+    if (event.data?.type === "ready" && !started) {
+      started = true;
+
+      try {
+        const videoTracks =
+          streamRef.current?.getVideoTracks() ?? [];
+
+        if (!videoTracks.length) {
+          setNotice("Meeting video is no longer available.");
+          stopShareView();
+          return;
+        }
+
+        const pc = new RTCPeerConnection({
+          iceServers: [
+            {
+              urls: "stun:stun.l.google.com:19302",
+            },
+          ],
+        });
+
+        sharePeerRef.current = pc;
+
+        // Send video only. No audio or AI panel.
+        const outgoingStream = new MediaStream(
+          videoTracks.map((track) => track.clone())
+        );
+
+        outgoingShareStreamRef.current = outgoingStream;
+
+        outgoingStream.getVideoTracks().forEach((track) => {
+          pc.addTrack(track, outgoingStream);
+        });
+
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === "connected") {
+            setShareViewOpen(true);
+            setNotice(
+              "Share View is ready. Select its window in Google Meet."
+            );
+          }
+
+          if (
+            pc.connectionState === "failed" ||
+            pc.connectionState === "disconnected"
+          ) {
+            setNotice("Share View connection interrupted.");
+          }
+        };
+
+        const offer = await pc.createOffer();
+
+        await pc.setLocalDescription(offer);
+        await waitForShareIce(pc);
+
+        if (pc.signalingState === "closed") return;
+
+       
+channel.postMessage({
+  type: "offer",
+  offer: {
+    type: pc.localDescription?.type,
+    sdp: pc.localDescription?.sdp,
+  },
+});
+
+      } catch (error) {
+        console.error("Unable to start Share View:", error);
+
+        setNotice("Could not start Share View. Please try again.");
+        stopShareView();
+      }
+    }
+
+    if (
+      event.data?.type === "answer" &&
+      sharePeerRef.current
+    ) {
+      try {
+      
+await sharePeerRef.current.setRemoteDescription({
+  type: event.data.answer.type,
+  sdp: event.data.answer.sdp,
+});
+
+      } catch (error) {
+        console.error("Share View answer error:", error);
+        setNotice("Could not connect the Share View window.");
+      }
+    }
+
+    if (event.data?.type === "error") {
+      setNotice("Share View could not receive the meeting video.");
+    }
+  };
+
+  // Open popup directly from the button click.
+  const popup = window.open(
+    "/ShareView",
+    "SPSMeetingShareView",
+    "popup=yes,width=1200,height=700,resizable=yes"
+  );
+
+  if (!popup) {
+    channel.close();
+    shareChannelRef.current = null;
+
+    setNotice(
+      "Share View popup was blocked. Allow popups for localhost."
+    );
+    return;
+  }
+
+  sharePopupRef.current = popup;
+
+  setNotice("Opening your separate Share View window...");
+}
+
+  /* ---------------- Change meeting tab ---------------- */
+
   async function changeTab() {
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      setNotice("Your browser does not support screen sharing.");
+      setNotice(
+        "Your browser does not support screen sharing."
+      );
       return;
     }
 
     try {
-      const next = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: true,
-        selfBrowserSurface: "exclude",
-        surfaceSwitching: "include",
-        systemAudio: "include",
-      } as unknown as DisplayMediaStreamOptions);
+      stopShareView();
 
-      // Stop the old mic / tab listening before switching the stream.
+      const next =
+        await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true,
+          selfBrowserSurface: "exclude",
+          surfaceSwitching: "include",
+          systemAudio: "include",
+        } as unknown as DisplayMediaStreamOptions);
+
       tabCleanupRef.current?.();
       stopListening();
 
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current
+        ?.getTracks()
+        .forEach((track) => track.stop());
+
+      streamRef.current = next;
+
       setAudioOn(true);
       setStream(next);
 
-      if (next.getAudioTracks().length > 0) {
-        setNotice('Tab audio shared. Click "Connect" to start listening.');
-      }
-    } catch {
-      setNotice("Sharing was cancelled.");
+      setNotice(
+        "Meeting tab connected. Open Share View to share only the meeting video."
+      );
+    } catch (error) {
+      console.error("Screen capture error:", error);
+      setNotice("Sharing was cancelled or could not start.");
     }
   }
 
@@ -411,34 +727,51 @@ export default function LiveSession({
   }
 
   function goFullscreen() {
-    videoWrapRef.current?.requestFullscreen?.().catch(() => {});
+    videoWrapRef.current
+      ?.requestFullscreen?.()
+      .catch(() => {});
   }
 
   /* ---------------- Answers ---------------- */
 
-  async function requestAnswer(question: string, image?: string) {
+  async function requestAnswer(
+    question: string,
+    image?: string
+  ) {
     const id = ++idRef.current;
 
     setAnswers((previous) => [
       ...previous,
-      { id, question, image, answer: "", status: "loading" },
+      {
+        id,
+        question,
+        image,
+        answer: "",
+        status: "loading",
+      },
     ]);
 
     try {
       if (!onRequestAnswer) {
-        throw new Error("The answer service is not connected yet.");
+        throw new Error(
+          "The answer service is not connected yet."
+        );
       }
 
       const answer = await onRequestAnswer({
         question,
-        transcript: linesRef.current.map((line) => line.text).join("\n"),
+        transcript: linesRef.current
+          .map((line) => line.text)
+          .join("\n"),
         language: langRef.current,
         image,
       });
 
       setAnswers((previous) =>
         previous.map((item) =>
-          item.id === id ? { ...item, answer, status: "done" } : item
+          item.id === id
+            ? { ...item, answer, status: "done" }
+            : item
         )
       );
     } catch (error) {
@@ -471,7 +804,9 @@ export default function LiveSession({
       .trim();
 
     if (!recent) {
-      setNotice("Nothing to answer yet. Start listening or type a message.");
+      setNotice(
+        "Nothing to answer yet. Start listening or type a message."
+      );
       return;
     }
 
@@ -491,17 +826,31 @@ export default function LiveSession({
     const video = videoRef.current;
 
     if (!video || !video.videoWidth) {
-      setNotice("Share a tab first to take a screenshot.");
+      setNotice(
+        "Share a tab first to take a screenshot."
+      );
       return;
     }
 
-    const scale = Math.min(1, 1280 / video.videoWidth);
+    const scale = Math.min(
+      1,
+      1280 / video.videoWidth
+    );
+
     const canvas = document.createElement("canvas");
 
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
 
-    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas
+      .getContext("2d")
+      ?.drawImage(
+        video,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
 
     requestAnswer(
       "Answer the question shown in this screenshot.",
@@ -514,11 +863,14 @@ export default function LiveSession({
   const sendChunk = useCallback(
     async (blob: Blob, mime: string) => {
       const transcribe = transcribeRef.current;
+
       if (!transcribe) return;
 
       try {
         setInterim("Transcribing...");
+
         const audio = await blobToBase64(blob);
+
         const text = (
           await transcribe({
             audio,
@@ -527,8 +879,9 @@ export default function LiveSession({
           })
         ).trim();
 
-        // The backend already returns Roman Urdu for "ur-roman".
-        if (text) addLine(text, true);
+        if (text) {
+          addLine(text, true, "interviewer");
+        }
       } catch (err) {
         setNotice(
           err instanceof Error && err.message
@@ -543,7 +896,8 @@ export default function LiveSession({
   );
 
   const startTabTranscription = useCallback(() => {
-    const audioTrack = streamRef.current?.getAudioTracks()[0];
+    const audioTrack =
+      streamRef.current?.getAudioTracks()[0];
 
     if (!audioTrack) {
       setNotice(
@@ -553,7 +907,9 @@ export default function LiveSession({
     }
 
     if (typeof MediaRecorder === "undefined") {
-      setNotice("Audio recording is not supported in this browser.");
+      setNotice(
+        "Audio recording is not supported in this browser."
+      );
       return false;
     }
 
@@ -564,26 +920,35 @@ export default function LiveSession({
     ].find((type) => MediaRecorder.isTypeSupported(type));
 
     if (!mime) {
-      setNotice("This browser cannot record tab audio. Use Chrome or Edge.");
+      setNotice(
+        "This browser cannot record tab audio. Use Chrome or Edge."
+      );
       return false;
     }
 
     tabCleanupRef.current?.();
 
-    // A muted track records silence, so always enable it on start.
-    streamRef.current?.getAudioTracks().forEach((t) => (t.enabled = true));
+    streamRef.current
+      ?.getAudioTracks()
+      .forEach((track) => {
+        track.enabled = true;
+      });
+
     setAudioOn(true);
 
     const audioStream = new MediaStream([audioTrack]);
 
-    // Simple volume meter so silent chunks are not sent.
     const AudioCtx =
-      window.AudioContext || (window as any).webkitAudioContext;
+      window.AudioContext ||
+      (window as any).webkitAudioContext;
+
     const ctx: AudioContext = new AudioCtx();
+
     void ctx.resume();
 
     const source = ctx.createMediaStreamSource(audioStream);
     const analyser = ctx.createAnalyser();
+
     analyser.fftSize = 1024;
     source.connect(analyser);
 
@@ -592,8 +957,10 @@ export default function LiveSession({
 
     const meter = setInterval(() => {
       analyser.getByteTimeDomainData(buffer);
+
       for (let i = 0; i < buffer.length; i++) {
         const diff = Math.abs(buffer[i] - 128);
+
         if (diff > peak) peak = diff;
       }
     }, 80);
@@ -602,25 +969,32 @@ export default function LiveSession({
     let recorder: MediaRecorder | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    // Each chunk is a separate, complete audio file.
     const cycle = () => {
       if (!active) return;
 
       const parts: Blob[] = [];
       let heard = 0;
-      const rec = new MediaRecorder(audioStream, { mimeType: mime });
+
+      const rec = new MediaRecorder(audioStream, {
+        mimeType: mime,
+      });
 
       recorder = rec;
       peak = 0;
 
       rec.ondataavailable = (event) => {
-        if (event.data.size > 0) parts.push(event.data);
+        if (event.data.size > 0) {
+          parts.push(event.data);
+        }
       };
 
       rec.onstop = () => {
         const blob = new Blob(parts, { type: mime });
 
-        if (heard > SILENCE_THRESHOLD && blob.size > 1500) {
+        if (
+          heard > SILENCE_THRESHOLD &&
+          blob.size > 1500
+        ) {
           void sendChunk(blob, mime);
         }
       };
@@ -629,37 +1003,54 @@ export default function LiveSession({
 
       timer = setTimeout(() => {
         heard = peak;
-        if (rec.state === "recording") rec.stop();
+
+        if (rec.state === "recording") {
+          rec.stop();
+        }
+
         cycle();
       }, CHUNK_MS);
     };
 
     tabCleanupRef.current = () => {
       active = false;
+
       clearInterval(meter);
-      if (timer) clearTimeout(timer);
+
+      if (timer) {
+        clearTimeout(timer);
+      }
 
       try {
-        if (recorder && recorder.state === "recording") recorder.stop();
+        if (
+          recorder &&
+          recorder.state === "recording"
+        ) {
+          recorder.stop();
+        }
       } catch {
-        /* already stopped */
+        // Recorder already stopped.
       }
 
       ctx.close().catch(() => {});
+
       tabCleanupRef.current = null;
+
       setTabListening(false);
       setListening(false);
       setInterim("");
     };
 
     cycle();
+
     setTabListening(true);
     setListening(true);
 
     return true;
   }, [sendChunk]);
 
-  const hasAudio = (stream?.getAudioTracks().length ?? 0) > 0;
+  const hasAudio =
+    (stream?.getAudioTracks().length ?? 0) > 0;
 
   function toggleListening() {
     if (listening) {
@@ -668,10 +1059,9 @@ export default function LiveSession({
       return;
     }
 
-    // Prefer the shared tab audio (the other person). Fall back to the mic.
     if (hasAudio) {
-      stopListening();
       startTabTranscription();
+      startListening();
     } else {
       startListening();
     }
@@ -681,10 +1071,12 @@ export default function LiveSession({
     setLang(next);
     langRef.current = next;
 
-    // Tab audio reads the language on every chunk. Only the mic must restart.
     if (listening && !tabCleanupRef.current) {
       stopListening();
-      setTimeout(startListening, 250);
+
+      setTimeout(() => {
+        startListening();
+      }, 250);
     }
   }
 
@@ -697,51 +1089,93 @@ export default function LiveSession({
 
   const exit = useCallback(() => {
     wantListeningRef.current = false;
+
     recRef.current?.stop();
+
     tabCleanupRef.current?.();
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    stopShareView();
+
+    streamRef.current
+      ?.getTracks()
+      .forEach((track) => track.stop());
+
     onExit();
   }, [onExit]);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setRemaining((value) => Math.max(0, value - 1));
+      setRemaining((value) =>
+        Math.max(0, value - 1)
+      );
     }, 1000);
 
     return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    if (remaining === 0) exit();
+    if (remaining === 0) {
+      exit();
+    }
   }, [remaining, exit]);
 
-  useEffect(() => {
-    return () => {
-      wantListeningRef.current = false;
-      recRef.current?.stop();
-      tabCleanupRef.current?.();
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-    };
-  }, []);
+ useEffect(() => {
+  return () => {
+    wantListeningRef.current = false;
+
+    recRef.current?.stop();
+    tabCleanupRef.current?.();
+
+    sharePeerRef.current?.close();
+    sharePeerRef.current = null;
+
+    shareChannelRef.current?.close();
+    shareChannelRef.current = null;
+
+    outgoingShareStreamRef.current
+      ?.getTracks()
+      .forEach((track) => track.stop());
+
+    outgoingShareStreamRef.current = null;
+
+    if (
+      sharePopupRef.current &&
+      !sharePopupRef.current.closed
+    ) {
+      sharePopupRef.current.close();
+    }
+
+    sharePopupRef.current = null;
+streamRef.current
+        ?.getTracks()
+        .forEach((track) => track.stop());
+  };
+}, []);
+      
+   
 
   function copyTranscript() {
     navigator.clipboard
-      ?.writeText(lines.map((line) => line.text).join("\n"))
+      ?.writeText(
+        lines.map((line) => line.text).join("\n")
+      )
       .then(() => setNotice("Transcript copied."))
       .catch(() => setNotice("Unable to copy."));
+
     setMenuOpen(false);
   }
 
   /* ---------------- Render ---------------- */
 
   return (
-    <div className="fixed inset-0 z-[90] flex flex-col bg-[#070E24] text-white lg:flex-row">
-      {/* LEFT: shared tab + transcript */}
+    <div className="fixed inset-0 z-[90] flex flex-col bg-[#0A0A0B] text-white lg:flex-row">
 
-      <section className="flex min-h-0 flex-1 flex-col border-[#1C2B57] lg:border-r">
+      {/* LEFT: meeting video + transcript */}
+
+      <section className="flex min-h-0 flex-1 flex-col border-white/10 lg:border-r">
+
         <div
           ref={videoWrapRef}
-          className="relative h-[46%] min-h-[200px] shrink-0 bg-black"
+          className="relative h-[42%] min-h-[200px] shrink-0 bg-black"
         >
           {stream ? (
             <video
@@ -753,20 +1187,44 @@ export default function LiveSession({
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-              <Monitor size={28} className="text-[#6B7BA8]" />
-              <p className="text-[14px] text-[#8D9BC4]">
+              <Monitor
+                size={28}
+                className="text-[#6B7280]"
+              />
+
+              <p className="text-[14px] text-[#9CA3AF]">
                 Sharing stopped. Pick a tab to continue.
               </p>
             </div>
           )}
 
           <div className="absolute left-3 top-3 flex flex-wrap gap-2">
-            <button type="button" onClick={goFullscreen} className={ghostBtn}>
+
+            <button
+              type="button"
+              onClick={goFullscreen}
+              className={ghostBtn}
+            >
               <Maximize2 size={15} />
               Fullscreen
             </button>
 
-            <button type="button" onClick={changeTab} className={ghostBtn}>
+            <button
+              type="button"
+              onClick={openShareView}
+              disabled={!stream}
+              className={ghostBtn}
+              title="Open a separate window containing only the meeting video"
+            >
+              <Monitor size={15} />
+              {shareViewOpen ? "Share View Open" : "Open Share View"}
+            </button>
+
+            <button
+              type="button"
+              onClick={changeTab}
+              className={ghostBtn}
+            >
               <RefreshCw size={15} />
               Change tab
             </button>
@@ -782,23 +1240,32 @@ export default function LiveSession({
               }
               className={ghostBtn}
             >
-              {audioOn ? <VolumeX size={15} /> : <Volume2 size={15} />}
-              {audioOn ? "Stop tab audio" : "Start tab audio"}
+              {audioOn ? (
+                <VolumeX size={15} />
+              ) : (
+                <Volume2 size={15} />
+              )}
+
+              {audioOn
+                ? "Stop tab audio"
+                : "Start tab audio"}
             </button>
           </div>
         </div>
 
-        {/* Controls */}
+        {/* Transcript controls */}
 
-        <div className="flex shrink-0 items-center justify-between gap-3 border-y border-[#1C2B57] px-5 py-3">
-          <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-y border-white/10 px-4 py-2.5">
+
+          <div className="flex items-center gap-2">
+
             <button
               type="button"
               onClick={toggleListening}
-              className={`flex h-11 items-center gap-2 rounded-xl border px-4 text-[15px] font-medium transition ${
+              className={`flex h-10 items-center gap-2 rounded-lg border px-4 text-[14px] font-medium transition ${
                 listening
-                  ? "border-[#2F5BFF] bg-[#16307A] text-white"
-                  : "border-[#1F2F5E] bg-[#0C1738] text-[#DCE4FA] hover:bg-[#15275A]"
+                  ? "border-[#3B82F6] bg-[#1D3A73] text-white"
+                  : "border-white/15 bg-[#141416] text-[#E5E7EB] hover:bg-[#1C1C1F]"
               }`}
             >
               {listening
@@ -806,13 +1273,18 @@ export default function LiveSession({
                   ? "Listening to tab"
                   : "Listening"
                 : "Connect"}
-              {tabListening ? <Volume2 size={15} /> : <Mic size={15} />}
+
+              {tabListening ? (
+                <Volume2 size={15} />
+              ) : (
+                <Mic size={15} />
+              )}
             </button>
 
             <button
               type="button"
               onClick={clearTranscript}
-              className="flex h-11 items-center gap-2 rounded-xl border border-[#1F2F5E] bg-[#0C1738] px-4 text-[15px] font-medium text-[#DCE4FA] transition hover:bg-[#15275A]"
+              className="flex h-10 items-center gap-2 rounded-lg border border-white/15 bg-[#141416] px-4 text-[14px] font-medium text-[#E5E7EB] transition hover:bg-[#1C1C1F]"
             >
               <X size={15} />
               Clear
@@ -822,16 +1294,22 @@ export default function LiveSession({
           <div className="relative">
             <Globe
               size={15}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#C7D2F0]"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9CA3AF]"
             />
 
             <select
               value={lang}
-              onChange={(event) => changeLanguage(event.target.value)}
-              className="h-11 appearance-none rounded-xl border border-[#1F2F5E] bg-[#0C1738] pl-10 pr-9 text-[15px] font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#4F7BFF]/40"
+              onChange={(event) =>
+                changeLanguage(event.target.value)
+              }
+              className="h-10 appearance-none rounded-lg border border-white/15 bg-[#141416] pl-10 pr-9 text-[14px] font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/40"
             >
               {LANGUAGES.map((item) => (
-                <option key={item.value} value={item.value} className="text-black">
+                <option
+                  key={item.value}
+                  value={item.value}
+                  className="bg-[#141416] text-white"
+                >
                   {item.label}
                 </option>
               ))}
@@ -839,17 +1317,18 @@ export default function LiveSession({
 
             <ChevronDown
               size={14}
-              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#8D9BC4]"
+              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]"
             />
           </div>
         </div>
 
-        {/* Transcript */}
+        {/* Transcript chat bubbles */}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-[16px] leading-7">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+
           {lines.length === 0 && !interim ? (
-            <div className="text-[#9AA8CF]">
-              <p>
+            <div className="text-[#9CA3AF]">
+              <p className="text-[15px]">
                 {listening
                   ? tabListening
                     ? "Listening to the shared tab..."
@@ -860,61 +1339,94 @@ export default function LiveSession({
               {stream && !hasAudio && (
                 <p className="mt-2 text-[14px] text-[#F5C26B]">
                   Tab audio is not shared, so Connect will use your microphone.
-                  To capture the other person, click &quot;Change tab&quot;,
-                  pick a Chrome Tab and tick &quot;Also share tab audio&quot;.
+                  To capture the other person, click "Change tab",
+                  pick a Chrome Tab and tick "Also share tab audio".
                 </p>
               )}
             </div>
           ) : (
-            <>
+            <div className="space-y-4">
+
               {lines.map((line) => (
-                <p key={line.id} className="mb-2 text-[#E4EAFB]">
-                  {line.text}
-                </p>
+                <div key={line.id}>
+                  <div
+                    className={`inline-block max-w-[92%] rounded-2xl px-4 py-3 text-[16px] leading-6 ${
+                      line.isQuestion
+                        ? "border border-[#3B82F6]/50 bg-[#0F1F3D] text-white"
+                        : "bg-[#121A2B] text-[#E5E7EB]"
+                    }`}
+                  >
+                    {line.text}
+                  </div>
+
+                  <p className="mt-1 text-[13px] text-[#9CA3AF]">
+                    {line.speaker === "you"
+                      ? "You"
+                      : "Interviewer"}{" "}
+                    · {line.time}
+
+                    {line.isQuestion ? (
+                      <span className="ml-1 font-medium text-[#60A5FA]">
+                        · Question
+                      </span>
+                    ) : (
+                      <span className="ml-1">
+                        · No question
+                      </span>
+                    )}
+                  </p>
+                </div>
               ))}
 
-              {interim && <p className="text-[#7F8FBA]">{interim}</p>}
-            </>
+              {interim && (
+                <div className="inline-block max-w-[92%] rounded-2xl bg-[#121A2B] px-4 py-3 text-[16px] italic text-[#9CA3AF]">
+                  {interim}
+                </div>
+              )}
+            </div>
           )}
 
           <div ref={transcriptEndRef} />
         </div>
       </section>
 
-      {/* RIGHT: answers */}
+      {/* RIGHT: AI answers panel */}
 
       <section className="flex min-h-0 flex-1 flex-col">
-        <header className="flex h-[72px] shrink-0 items-center justify-between border-b border-[#1C2B57] px-5">
+
+        <header className="flex h-[64px] shrink-0 items-center justify-between border-b border-white/10 px-5">
+
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#2F5BFF] to-[#6D8BFF]">
-              <Sparkles size={20} />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#2F5BFF] to-[#6D8BFF]">
+              <Sparkles size={18} />
             </span>
 
-            <span className="text-[18px] font-semibold">{title}</span>
+            <span className="text-[18px] font-semibold">
+              {title}
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 items-center gap-2 rounded-xl border border-[#1F2F5E] bg-[#0C1738] px-4 text-[14px] text-[#9AA8CF]">
-              <Clock size={14} />
-              {formatTime(remaining)} ({planLabel})
-            </span>
 
             <div className="relative">
               <button
                 type="button"
                 aria-label="More options"
-                onClick={() => setMenuOpen((current) => !current)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#1F2F5E] bg-[#0C1738] text-[#DCE4FA] transition hover:bg-[#15275A]"
+                onClick={() =>
+                  setMenuOpen((current) => !current)
+                }
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#141416] text-[#E5E7EB] transition hover:bg-[#1C1C1F]"
               >
                 <MoreVertical size={17} />
               </button>
 
               {menuOpen && (
-                <div className="absolute right-0 top-12 z-10 w-48 rounded-xl border border-[#1F2F5E] bg-[#0A1530] p-1 shadow-xl">
+                <div className="absolute right-0 top-11 z-10 w-48 rounded-xl border border-white/10 bg-[#141416] p-1 shadow-xl">
+
                   <button
                     type="button"
                     onClick={copyTranscript}
-                    className="w-full rounded-lg px-3 py-2 text-left text-[14px] hover:bg-[#15275A]"
+                    className="w-full rounded-lg px-3 py-2 text-left text-[14px] hover:bg-[#1C1C1F]"
                   >
                     Copy transcript
                   </button>
@@ -925,7 +1437,7 @@ export default function LiveSession({
                       setAnswers([]);
                       setMenuOpen(false);
                     }}
-                    className="w-full rounded-lg px-3 py-2 text-left text-[14px] hover:bg-[#15275A]"
+                    className="w-full rounded-lg px-3 py-2 text-left text-[14px] hover:bg-[#1C1C1F]"
                   >
                     Clear answers
                   </button>
@@ -936,7 +1448,7 @@ export default function LiveSession({
             <button
               type="button"
               onClick={exit}
-              className="flex h-10 items-center gap-2 rounded-xl bg-[#DC2626] px-4 text-[14px] font-semibold text-white transition hover:bg-[#EF4444]"
+              className="flex h-9 items-center gap-2 rounded-lg bg-[#DC2626] px-4 text-[14px] font-semibold text-white transition hover:bg-[#EF4444]"
             >
               <LogOut size={15} />
               Exit
@@ -947,24 +1459,36 @@ export default function LiveSession({
         {/* Answers */}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+
           {answers.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
-              <Sparkles size={26} className="text-[#C7D2F0]" />
 
-              <p className="mt-3 text-[16px] font-semibold">No answers yet</p>
+              <AudioLines
+                size={26}
+                className="text-[#9CA3AF]"
+              />
 
-              <p className="mt-1.5 max-w-[320px] text-[14px] leading-6 text-[#8D9BC4]">
-                Press Answer when a question is asked, or turn on Auto Answer.
+              <p className="mt-4 text-[16px] font-semibold">
+                {autoAnswer
+                  ? "Listening for questions..."
+                  : "Auto answer is off"}
+              </p>
+
+              <p className="mt-1.5 max-w-[340px] text-[14px] leading-6 text-[#9CA3AF]">
+                {autoAnswer
+                  ? "Answers will appear here as questions are detected."
+                  : "Press Answer when a question is asked, or turn on Auto Answer."}
               </p>
             </div>
           ) : (
             <div className="space-y-4">
+
               {answers.map((item) => (
                 <article
                   key={item.id}
-                  className="rounded-2xl border border-[#1F2F5E] bg-[#0A1530] p-4"
+                  className="rounded-2xl border border-white/10 bg-[#121214] p-4"
                 >
-                  <p className="text-[13px] font-medium text-[#8D9BC4]">
+                  <p className="text-[13px] font-medium text-[#9CA3AF]">
                     {item.question}
                   </p>
 
@@ -973,7 +1497,7 @@ export default function LiveSession({
                     <img
                       src={item.image}
                       alt="Screenshot"
-                      className="mt-3 max-h-40 rounded-lg border border-[#1F2F5E]"
+                      className="mt-3 max-h-40 rounded-lg border border-white/10"
                     />
                   )}
 
@@ -981,10 +1505,12 @@ export default function LiveSession({
                     className={`mt-3 whitespace-pre-wrap text-[15px] leading-6 ${
                       item.status === "error"
                         ? "text-[#FCA5A5]"
-                        : "text-[#E4EAFB]"
+                        : "text-[#F3F4F6]"
                     }`}
                   >
-                    {item.status === "loading" ? "Thinking..." : item.answer}
+                    {item.status === "loading"
+                      ? "Thinking..."
+                      : item.answer}
                   </p>
                 </article>
               ))}
@@ -996,46 +1522,61 @@ export default function LiveSession({
 
         {/* Composer */}
 
-        <div className="shrink-0 border-t border-[#1C2B57] px-5 pb-5 pt-4">
+        <div className="shrink-0 border-t border-white/10 px-5 pb-4 pt-3">
+
           {notice && (
-            <p role="status" className="mb-3 text-[13px] text-[#9DB4FF]">
+            <p
+              role="status"
+              className="mb-2 text-[13px] text-[#93C5FD]"
+            >
               {notice}
             </p>
           )}
 
           <button
             type="button"
-            onClick={() => setAutoAnswer((current) => !current)}
+            onClick={() =>
+              setAutoAnswer((current) => !current)
+            }
             aria-pressed={autoAnswer}
-            className="mb-3 flex h-10 items-center gap-2.5 rounded-xl border border-[#1F2F5E] bg-[#0C1738] px-4 text-[14px] font-medium text-[#C7D2F0] transition hover:bg-[#15275A]"
+            className="mb-3 flex h-9 items-center gap-2.5 rounded-lg border border-white/10 bg-[#141416] px-4 text-[14px] font-medium text-[#D1D5DB] transition hover:bg-[#1C1C1F]"
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                autoAnswer ? "bg-[#22C55E]" : "bg-[#6B7BA8]"
+                autoAnswer
+                  ? "bg-[#22C55E]"
+                  : "bg-[#6B7280]"
               }`}
             />
+
             Auto Answer {autoAnswer ? "On" : "Off"}
           </button>
 
           <div className="flex items-center gap-2.5">
+
             <input
               value={message}
-              onChange={(event) => setMessage(event.target.value)}
+              onChange={(event) =>
+                setMessage(event.target.value)
+              }
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey
+                ) {
                   event.preventDefault();
                   handleSend();
                 }
               }}
               placeholder="Type a manual message..."
-              className="h-12 min-w-0 flex-1 rounded-xl border border-[#1F2F5E] bg-[#0A1530] px-4 text-[15px] text-white placeholder:text-[#6B7BA8] focus:outline-none focus:ring-2 focus:ring-[#4F7BFF]/40"
+              className="h-11 min-w-0 flex-1 rounded-lg border border-white/10 bg-[#121214] px-4 text-[15px] text-white placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/40"
             />
 
             <button
               type="button"
               aria-label="Capture screenshot"
               onClick={captureScreenshot}
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#1F2F5E] bg-[#0C1738] text-[#DCE4FA] transition hover:bg-[#15275A]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 bg-[#141416] text-[#E5E7EB] transition hover:bg-[#1C1C1F]"
             >
               <ScanLine size={18} />
             </button>
@@ -1044,17 +1585,18 @@ export default function LiveSession({
               type="button"
               onClick={handleSend}
               disabled={!message.trim()}
-              className="h-12 rounded-xl border border-[#1F2F5E] bg-[#0C1738] px-5 text-[15px] font-medium text-[#DCE4FA] transition hover:bg-[#15275A] disabled:opacity-50"
+              className="h-11 rounded-lg border border-white/10 bg-[#141416] px-5 text-[15px] font-medium text-[#E5E7EB] transition hover:bg-[#1C1C1F] disabled:opacity-50"
             >
               Send
             </button>
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2.5">
+
             <button
               type="button"
               onClick={handleAnswerClick}
-              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#E6EBFA] text-[15px] font-semibold text-[#0A1530] transition hover:bg-white"
+              className="flex h-11 items-center justify-center gap-2 rounded-lg bg-[#E5E7EB] text-[15px] font-semibold text-[#0A0A0B] transition hover:bg-white"
             >
               <Sparkles size={16} />
               Answer
@@ -1063,7 +1605,7 @@ export default function LiveSession({
             <button
               type="button"
               onClick={captureScreenshot}
-              className="flex h-12 items-center justify-center gap-2 rounded-xl border border-[#1F2F5E] bg-[#0C1738] text-[15px] font-semibold text-[#DCE4FA] transition hover:bg-[#15275A]"
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/10 bg-[#141416] text-[15px] font-semibold text-[#E5E7EB] transition hover:bg-[#1C1C1F]"
             >
               <Monitor size={16} />
               Screenshot

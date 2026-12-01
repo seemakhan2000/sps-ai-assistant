@@ -9,13 +9,14 @@ import {
   saveTranscript,
   listTranscript,
   transcribeAudio,
+  romanizeText,
 } from "../controllers/Answer.controller.js";
 
 const router = express.Router();
 
-const transcribeLimiter = rateLimit({
+const audioLimiter = rateLimit({
   windowMs: 60 * 1000,
-  limit: 30,
+  limit: 60,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { success: false, message: "Too many audio requests." },
@@ -27,6 +28,7 @@ router.post("/sessions/:sessionId/answers", askAnswer);
 router.get("/sessions/:sessionId/answers", listAnswers);
 router.post("/sessions/:sessionId/transcript", saveTranscript);
 router.get("/sessions/:sessionId/transcript", listTranscript);
-router.post("/sessions/:sessionId/transcribe", transcribeLimiter, transcribeAudio);
+router.post("/sessions/:sessionId/transcribe", audioLimiter, transcribeAudio);
+router.post("/sessions/:sessionId/romanize", audioLimiter, romanizeText);
 
 export default router;
