@@ -1,6 +1,6 @@
 import type { SessionFilter } from "../utils/Types";
 
-/** Change a route here once and the whole dashboard follows. */
+
 export const DASHBOARD_ROUTES = {
   login: "/login",
   createSession: "/CreateSession",

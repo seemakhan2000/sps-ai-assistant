@@ -19,9 +19,6 @@ import {
 
 import { authService } from "@/src/features/services/auth.service";
 
-/* -------------------------------------------------------------------------- */
-/*  Config                                                                    */
-/* -------------------------------------------------------------------------- */
 
 interface NavItem {
   name: string;
@@ -34,11 +31,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-/**
- * Navigation follows SRS 4.2.
- * Resume Maker, AI Headshots and Billing & Credits must never appear here.
- * Question Bank is added only after it is verified and approved.
- */
+
 const NAV_GROUPS: NavGroup[] = [
   {
     label: "Workspace",
@@ -52,40 +45,23 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { name: "Resumes", href: "/Resumes", icon: FileText },
       { name: "Documents", href: "/Documents", icon: FolderOpen },
-      // Desktop browser only (SRS 4.14). Hide on unsupported platforms later.
       { name: "Mock Interview", href: "/MockInterview", icon: Video }
     ]
   }
 ];
 
-/** Where the user lands after a successful logout. */
+
 const LOGIN_ROUTE = "/login";
-
-/** Brand navy, same as the Header. */
 const NAVY = "#1E3A8A";
-
-/** Logo file lives in frontend/public/images (square works best). */
 const LOGO_SRC = "/images/logo-400.webp";
-
-/** Deep navy used as the sidebar background. */
 const SIDEBAR_BG = "#13296B";
-
-/** Focus ring that stays visible on the dark sidebar. */
 const FOCUS_RING_DARK =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
 const FOCUS_RING =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
 
-/* -------------------------------------------------------------------------- */
-/*  Helpers                                                                   */
-/* -------------------------------------------------------------------------- */
 
-/**
- * Picks the one nav item that matches the current path.
- * The longest match wins, so a nested path highlights the most specific item
- * and not its parent.
- */
 function getActiveHref(pathname: string): string | null {
   const matches = NAV_GROUPS.flatMap((group) => group.items)
     .filter(
@@ -96,11 +72,7 @@ function getActiveHref(pathname: string): string | null {
   return matches[0]?.href ?? null;
 }
 
-/**
- * Handles logout in one place: request, loading state, error state, redirect.
- * Pass `onLogout` to Sidebar if you use NextAuth / Clerk / Firebase, e.g.
- * `onLogout={() => signOut({ callbackUrl: "/login" })}`.
- */
+
 function useLogout(onLogout?: () => Promise<void> | void) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -134,10 +106,6 @@ function useLogout(onLogout?: () => Promise<void> | void) {
   return { logout, loading, error, reset };
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Pieces                                                                    */
-/* -------------------------------------------------------------------------- */
-
 function NavLink({
   item,
   active,
@@ -154,18 +122,16 @@ function NavLink({
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
-      className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${FOCUS_RING_DARK} ${
-        active
+      className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${FOCUS_RING_DARK} ${active
           ? "bg-white/15 text-white"
           : "text-blue-100/80 hover:bg-white/10 hover:text-white"
-      }`}
+        }`}
     >
-      {/* Active marker: a bar on the leading edge, not just a colour change */}
+
       <span
         aria-hidden
-        className={`absolute inset-y-2 left-0 w-1 rounded-r-full bg-sky-400 transition-opacity ${
-          active ? "opacity-100" : "opacity-0"
-        }`}
+        className={`absolute inset-y-2 left-0 w-1 rounded-r-full bg-sky-400 transition-opacity ${active ? "opacity-100" : "opacity-0"
+          }`}
       />
       <Icon
         size={18}
@@ -181,11 +147,6 @@ function NavLink({
   );
 }
 
-/**
- * Confirmation step so an accidental tap never ends a live interview session.
- * Rendered through a portal (see LogoutButton), so it always sits above the
- * page content instead of being trapped under the sidebar's stacking context.
- */
 function LogoutDialog({
   loading,
   error,
@@ -557,7 +518,6 @@ export function MobileSidebar({
   );
 }
 
-/** Desktop sidebar. Hidden below lg, where MobileSidebar takes over. */
 export default function Sidebar({ onLogout }: SidebarProps) {
   return (
     <aside

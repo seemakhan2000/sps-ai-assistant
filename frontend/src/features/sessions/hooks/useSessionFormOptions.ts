@@ -9,7 +9,6 @@ import { modelService } from "@/src/features/services/model.service";
 
 import type { AIModelOption } from "../types";
 
-/** Loads reference documents, resumes, and AI models for Create Session. */
 export function useSessionFormOptions() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [resumes, setResumes] = useState<DocumentItem[]>([]);

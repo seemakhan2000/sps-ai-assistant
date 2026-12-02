@@ -9,10 +9,7 @@ import { modelService } from "@/src/features/services/model.service";
 
 import type { AIModelOption } from "../types";
 
-/**
- * Loads reference documents, resumes and AI models
- * required by the Create Session form.
- */
+
 export function useSessionFormOptions() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [resumes, setResumes] = useState<DocumentItem[]>([]);
@@ -82,9 +79,6 @@ export function useSessionFormOptions() {
     };
   }, []);
 
-  /**
-   * Add a newly uploaded reference document.
-   */
   const addDocument = useCallback((doc: DocumentItem) => {
     setDocuments((current) => [
       doc,
@@ -94,9 +88,7 @@ export function useSessionFormOptions() {
     ]);
   }, []);
 
-  /**
-   * Add a newly uploaded resume.
-   */
+ 
   const addResume = useCallback((doc: DocumentItem) => {
     setResumes((current) => [
       doc,

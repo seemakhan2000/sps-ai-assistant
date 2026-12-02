@@ -1,9 +1,5 @@
 import { sessionService } from "@/src/features/services/session.service";
 
-// Edit / delete a session.
-// If your sessionService already has update/delete methods they are used.
-// Otherwise it falls back to PATCH/DELETE /sessions/:id (see backend/session.manage.js).
-
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 type AnyFn = (...args: unknown[]) => Promise<unknown>;
@@ -23,7 +19,7 @@ function findMethod(names: string[]): AnyFn | null {
 async function request(path: string, init: RequestInit): Promise<void> {
   const response = await fetch(`${BASE}${path}`, {
     ...init,
-    credentials: "include", // or add your Authorization header here
+    credentials: "include",
     headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
 

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 
 import AppShell from "@/src/components/layout/Appshell";
 import { DASHBOARD_ROUTES } from "@/src/features/dashboard/utils/Constants";
-import { useDashboard } from "@/src/features/dashboard/components/hooks/Usedashboard";
+import { useDashboard } from "@/src/features/dashboard/hooks/Usedashboard";
 
 import SessionsBoard from "@/src/features/sessions/components/SessionsBoard";
 

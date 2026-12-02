@@ -1,4 +1,4 @@
-// src/features/dashboard/types.ts
+
 import type { Session, SessionMode } from "@/src/features/types/index";
 
 export type SessionFilter = "all" | SessionMode;

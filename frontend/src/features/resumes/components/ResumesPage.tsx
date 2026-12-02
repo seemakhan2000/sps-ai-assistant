@@ -35,10 +35,6 @@ import {
 
 import { documentService } from "@/src/features/services/document.service";
 
-/* -------------------------------------------------
-   Helpers
-------------------------------------------------- */
-
 type Tab = "all" | "uploaded";
 type View = "grid" | "list";
 
@@ -174,9 +170,6 @@ async function fetchResumeBlob(resume: DocumentItem): Promise<Blob> {
   throw new Error("This resume file is not available to open yet.");
 }
 
-/* -------------------------------------------------
-   Small dropdown
-------------------------------------------------- */
 
 function Menu({
   trigger,
@@ -249,11 +242,6 @@ function MenuItem({
   );
 }
 
-/* -------------------------------------------------
-   Resume card
-------------------------------------------------- */
-
-// Real first-page preview (like Parakeet). Needs: npm i pdfjs-dist
 const thumbCache = new Map<string, string>();
 const thumbInflight = new Map<string, Promise<string>>();
 
@@ -533,14 +521,6 @@ function ResumeCard({
   );
 }
 
-/* -------------------------------------------------
-   Page
-------------------------------------------------- */
-
-/**
- * Manage existing resumes for interview context.
- * No resume creation, editing, scoring or tailoring.
- */
 export default function ResumesPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 

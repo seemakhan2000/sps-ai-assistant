@@ -28,18 +28,13 @@ function read(item: unknown, keys: string[]): string {
 }
 
 type Props = {
-  /** A session object from your list (needs id/_id, mode, role, company, language, saveTranscript). */
   session: unknown;
   freeLeft?: number;
-  /** Called when the user connects and the live screen opens. */
   onStarted?: (session: unknown) => void;
   onClose: () => void;
 };
 
-/**
- * Choose Platform -> Start your session -> Connect session -> Live screen.
- * Works for any existing session (used by the session cards).
- */
+
 export default function SessionLauncher({
   session,
   freeLeft = 10,
@@ -75,7 +70,6 @@ export default function SessionLauncher({
       <PlatformModal
         notice={notice}
         onDesktop={() =>
-          // Connect your desktop app deep link here.
           setNotice("Desktop app is not available yet. Please use Open in browser.")
         }
         onBrowser={() => setStage("start")}
@@ -90,7 +84,6 @@ export default function SessionLauncher({
         freeLeft={freeLeft}
         onStartFree={() => setStage("connect")}
         onUpgrade={() => {
-          // Connect your pricing / upgrade route here.
           onClose();
         }}
         onClose={onClose}
@@ -128,7 +121,7 @@ export default function SessionLauncher({
       onTranscriptLine={(text) => {
         if (!sessionId || !saveTranscript) return;
 
-        answerService.saveTranscript(sessionId, [text]).catch(() => {});
+        answerService.saveTranscript(sessionId, [text]).catch(() => { });
       }}
       onExit={handleExit}
     />

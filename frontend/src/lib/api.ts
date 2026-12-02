@@ -36,7 +36,6 @@ export async function apiFetch<T>(
     options.body instanceof FormData;
 
   if (isFormData) {
-    // Browser automatically adds multipart/form-data with boundary.
     headers.delete("Content-Type");
   } else if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");

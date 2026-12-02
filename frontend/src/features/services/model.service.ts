@@ -1,5 +1,5 @@
 
-import { apiFetch } from "@/src/features/lib/api";
+import { apiFetch } from "@/src/lib/api";
 
 import type { AIModelOption } from "@/src/features/sessions/types";
 
@@ -8,7 +8,6 @@ type Result<T> = {
 };
 
 export const modelService = {
-  /** GET /api/models: only models that are configured and tested. */
   list: (): Promise<Result<{ models: AIModelOption[] }>> =>
     apiFetch("/models")
 };

@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
 
-/**
- * Cookie names to clear on logout.
- * Keep the one your login actually sets (check DevTools > Application > Cookies).
- * Extra names are harmless: clearing a cookie that does not exist does nothing.
- */
+
 const AUTH_COOKIES = [
   "token",
   "access_token",
@@ -26,7 +22,7 @@ export async function POST() {
     });
   }
 
-  // Never let a browser or proxy cache this response
+ 
   res.headers.set("Cache-Control", "no-store");
 
   return res;

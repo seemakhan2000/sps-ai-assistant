@@ -8,9 +8,6 @@ import {
   type ReactNode,
 } from "react";
 
-/* -------------------------------------------------
-   Small dropdown
-------------------------------------------------- */
 
 export function Menu({
   trigger,
@@ -84,9 +81,6 @@ export function MenuItem({
   );
 }
 
-/* -------------------------------------------------
-   Rename dialog
-------------------------------------------------- */
 
 export function RenameDialog({
   name,
@@ -189,9 +183,6 @@ export function RenameDialog({
   );
 }
 
-/* -------------------------------------------------
-   Delete dialog
-------------------------------------------------- */
 
 export function DeleteDialog({
   name,

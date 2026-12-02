@@ -20,10 +20,6 @@ import {
   X,
 } from "lucide-react";
 
-/* -------------------------------------------------
-   Types
-------------------------------------------------- */
-
 export type AnswerRequest = {
   question: string;
   transcript: string;
@@ -96,9 +92,7 @@ const ghostBtn =
 const CHUNK_MS = 5000;
 const SILENCE_THRESHOLD = 3;
 
-/* -------------------------------------------------
-   Helpers
-------------------------------------------------- */
+
 
 const EN_RE =
   /(^|[.!?]\s+)(what|why|how|when|where|who|whom|whose|which|can|could|do|does|did|is|are|was|were|will|would|should|shall|may|might|have|has|had|tell me|explain|describe|define|compare|walk me|give me|difference|list|name)\b/i;
@@ -146,9 +140,6 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-/* -------------------------------------------------
-   WebRTC Share View helper
-------------------------------------------------- */
 
 function waitForShareIce(pc: RTCPeerConnection) {
   return new Promise<void>((resolve) => {
@@ -182,9 +173,7 @@ function waitForShareIce(pc: RTCPeerConnection) {
   });
 }
 
-/* -------------------------------------------------
-   Live session screen
-------------------------------------------------- */
+
 
 export default function LiveSession({
   stream: initialStream,
@@ -243,11 +232,12 @@ export default function LiveSession({
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const answersEndRef = useRef<HTMLDivElement>(null);
 
-  // Separate Share View references
-  const shareChannelRef = useRef<BroadcastChannel | null>(null);
-  const sharePeerRef = useRef<RTCPeerConnection | null>(null);
-  const sharePopupRef = useRef<Window | null>(null);
-  const outgoingShareStreamRef = useRef<MediaStream | null>(null);
+  
+const shareChannelRef = useRef<BroadcastChannel | null>(null);
+const sharePeerRef = useRef<RTCPeerConnection | null>(null);
+const sharePopupRef = useRef<Window | null>(null);
+const outgoingShareStreamRef = useRef<MediaStream | null>(null);
+const shareVideoSenderRef = useRef<RTCRtpSender | null>(null);
 
   transcriptCbRef.current = onTranscriptLine;
   transcribeRef.current = onTranscribeAudio;
@@ -459,32 +449,38 @@ export default function LiveSession({
     }
   }, [addLine]);
 
-  /* ---------------- Stream ---------------- */
+ 
+/* ---------------- Stream ---------------- */
 
-  useEffect(() => {
-    streamRef.current = stream;
+useEffect(() => {
+  streamRef.current = stream;
 
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
+  if (videoRef.current) {
+    videoRef.current.srcObject = stream;
+  }
+
+  if (!stream) return;
+
+  const track = stream.getVideoTracks()[0];
+
+  const handleEnded = () => {
+    // Ignore the ended event from an old stream
+    // when the user has switched to another screen.
+    if (track !== streamRef.current?.getVideoTracks()[0]) {
+      return;
     }
 
-    if (!stream) return;
+    stopShareView();
+    tabCleanupRef.current?.();
+    setStream(null);
+  };
 
-    const track = stream.getVideoTracks()[0];
+  track?.addEventListener("ended", handleEnded);
 
-    const handleEnded = () => {
-      stopShareView();
-      tabCleanupRef.current?.();
-      setStream(null);
-    };
-
-    track?.addEventListener("ended", handleEnded);
-
-    return () => {
-      track?.removeEventListener("ended", handleEnded);
-    };
-  }, [stream]);
-
+  return () => {
+    track?.removeEventListener("ended", handleEnded);
+  };
+}, [stream]);
   useEffect(() => {
     if (
       stream &&
@@ -496,32 +492,37 @@ export default function LiveSession({
     }
   }, [stream]);
 
-  /* ---------------- Separate Share View ---------------- */
+ function stopShareView() {
+  // Clear the sender reference first
+  shareVideoSenderRef.current = null;
 
-  function stopShareView() {
-    sharePeerRef.current?.close();
-    sharePeerRef.current = null;
+  // Close WebRTC connection
+  sharePeerRef.current?.close();
+  sharePeerRef.current = null;
 
-    shareChannelRef.current?.close();
-    shareChannelRef.current = null;
+  // Close BroadcastChannel
+  shareChannelRef.current?.close();
+  shareChannelRef.current = null;
 
-    outgoingShareStreamRef.current
-      ?.getTracks()
-      .forEach((track) => track.stop());
+  // Stop outgoing video tracks
+  outgoingShareStreamRef.current
+    ?.getTracks()
+    .forEach((track) => track.stop());
 
-    outgoingShareStreamRef.current = null;
+  outgoingShareStreamRef.current = null;
 
-    if (
-      sharePopupRef.current &&
-      !sharePopupRef.current.closed
-    ) {
-      sharePopupRef.current.close();
-    }
-
-    sharePopupRef.current = null;
-    setShareViewOpen(false);
+  // Close Share View popup
+  if (
+    sharePopupRef.current &&
+    !sharePopupRef.current.closed
+  ) {
+    sharePopupRef.current.close();
   }
 
+  sharePopupRef.current = null;
+
+  setShareViewOpen(false);
+}
 async function openShareView() {
   const currentStream = streamRef.current;
 
@@ -530,6 +531,8 @@ async function openShareView() {
     return;
   }
 
+  // If Share View is already open, focus it.
+  // Do not create another connection.
   if (
     sharePopupRef.current &&
     !sharePopupRef.current.closed
@@ -539,21 +542,30 @@ async function openShareView() {
     return;
   }
 
-  // Close any previous connection first.
+  // Clean up any previous connection.
   sharePeerRef.current?.close();
   sharePeerRef.current = null;
 
   shareChannelRef.current?.close();
   shareChannelRef.current = null;
 
-  // Create the channel before opening the popup.
+  shareVideoSenderRef.current = null;
+
+  outgoingShareStreamRef.current
+    ?.getTracks()
+    .forEach((track) => track.stop());
+
+  outgoingShareStreamRef.current = null;
+
+  // Create BroadcastChannel before opening popup.
   const channel = new BroadcastChannel("sps-share-view");
+
   shareChannelRef.current = channel;
 
   let started = false;
 
-  // Listen for messages before opening the popup.
   channel.onmessage = async (event) => {
+    // Share View popup is ready.
     if (event.data?.type === "ready" && !started) {
       started = true;
 
@@ -577,22 +589,29 @@ async function openShareView() {
 
         sharePeerRef.current = pc;
 
-        // Send video only. No audio or AI panel.
-        const outgoingStream = new MediaStream(
-          videoTracks.map((track) => track.clone())
-        );
+        // Send video only.
+        const outgoingVideoTrack = videoTracks[0].clone();
+
+        const outgoingStream = new MediaStream([
+          outgoingVideoTrack,
+        ]);
 
         outgoingShareStreamRef.current = outgoingStream;
 
-        outgoingStream.getVideoTracks().forEach((track) => {
-          pc.addTrack(track, outgoingStream);
-        });
+        const sender = pc.addTrack(
+          outgoingVideoTrack,
+          outgoingStream
+        );
+
+        // Save sender so we can replace its video later.
+        shareVideoSenderRef.current = sender;
 
         pc.onconnectionstatechange = () => {
           if (pc.connectionState === "connected") {
             setShareViewOpen(true);
+
             setNotice(
-              "Share View is ready. Select its window in Google Meet."
+              "Share View is ready. Select its window in your meeting app."
             );
           }
 
@@ -607,40 +626,40 @@ async function openShareView() {
         const offer = await pc.createOffer();
 
         await pc.setLocalDescription(offer);
+
         await waitForShareIce(pc);
 
         if (pc.signalingState === "closed") return;
 
-       
-channel.postMessage({
-  type: "offer",
-  offer: {
-    type: pc.localDescription?.type,
-    sdp: pc.localDescription?.sdp,
-  },
-});
-
+        channel.postMessage({
+          type: "offer",
+          offer: {
+            type: pc.localDescription?.type,
+            sdp: pc.localDescription?.sdp,
+          },
+        });
       } catch (error) {
         console.error("Unable to start Share View:", error);
 
         setNotice("Could not start Share View. Please try again.");
+
         stopShareView();
       }
     }
 
+    // Receive answer from Share View popup.
     if (
       event.data?.type === "answer" &&
       sharePeerRef.current
     ) {
       try {
-      
-await sharePeerRef.current.setRemoteDescription({
-  type: event.data.answer.type,
-  sdp: event.data.answer.sdp,
-});
-
+        await sharePeerRef.current.setRemoteDescription({
+          type: event.data.answer.type,
+          sdp: event.data.answer.sdp,
+        });
       } catch (error) {
         console.error("Share View answer error:", error);
+
         setNotice("Could not connect the Share View window.");
       }
     }
@@ -662,8 +681,9 @@ await sharePeerRef.current.setRemoteDescription({
     shareChannelRef.current = null;
 
     setNotice(
-      "Share View popup was blocked. Allow popups for localhost."
+      "Share View popup was blocked. Allow popups for this website."
     );
+
     return;
   }
 
@@ -672,48 +692,113 @@ await sharePeerRef.current.setRemoteDescription({
   setNotice("Opening your separate Share View window...");
 }
 
-  /* ---------------- Change meeting tab ---------------- */
+ /* ---------------- Change meeting tab ---------------- */
 
-  async function changeTab() {
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      setNotice(
-        "Your browser does not support screen sharing."
-      );
+
+async function changeTab() {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    setNotice("Your browser does not support screen sharing.");
+    return;
+  }
+
+  try {
+    const next =
+      await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+        selfBrowserSurface: "exclude",
+        surfaceSwitching: "include",
+        systemAudio: "include",
+      } as unknown as DisplayMediaStreamOptions);
+
+    const nextVideoTrack = next.getVideoTracks()[0];
+
+    if (!nextVideoTrack) {
+      next.getTracks().forEach((track) => track.stop());
+      setNotice("No video source was selected.");
       return;
     }
 
-    try {
-      stopShareView();
+    // Update the separate Share View window if it is active.
+    const sender = shareVideoSenderRef.current;
 
-      const next =
-        await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: true,
-          selfBrowserSurface: "exclude",
-          surfaceSwitching: "include",
-          systemAudio: "include",
-        } as unknown as DisplayMediaStreamOptions);
+    if (sender) {
+      const outgoingVideoTrack = nextVideoTrack.clone();
 
-      tabCleanupRef.current?.();
-      stopListening();
+      try {
+        await sender.replaceTrack(outgoingVideoTrack);
 
-      streamRef.current
-        ?.getTracks()
-        .forEach((track) => track.stop());
+        outgoingShareStreamRef.current
+          ?.getTracks()
+          .forEach((track) => track.stop());
 
-      streamRef.current = next;
+        outgoingShareStreamRef.current =
+          new MediaStream([outgoingVideoTrack]);
+      } catch (error) {
+        console.error("Share View track update failed:", error);
 
-      setAudioOn(true);
-      setStream(next);
+        outgoingVideoTrack.stop();
+        next.getTracks().forEach((track) => track.stop());
 
-      setNotice(
-        "Meeting tab connected. Open Share View to share only the meeting video."
-      );
-    } catch (error) {
-      console.error("Screen capture error:", error);
-      setNotice("Sharing was cancelled or could not start.");
+        setNotice("Could not update the Share View video.");
+        return;
+      }
     }
+
+    // Stop previous audio transcription before changing streams.
+    tabCleanupRef.current?.();
+    stopListening();
+
+    const previousStream = streamRef.current;
+
+    // Update the active stream.
+    streamRef.current = next;
+    setStream(next);
+    setAudioOn(true);
+
+    // Stop the old stream after switching.
+    previousStream
+      ?.getTracks()
+      .forEach((track) => track.stop());
+
+    const settings = nextVideoTrack.getSettings();
+
+    const sourceName =
+      settings.displaySurface === "window"
+        ? "window"
+        : settings.displaySurface === "browser"
+          ? "browser tab"
+          : "screen";
+
+    setNotice(
+      `Sharing changed successfully. Selected source: ${sourceName}.`
+    );
+
+    // Detect when the user stops sharing from the system UI.
+    nextVideoTrack.addEventListener(
+      "ended",
+      () => {
+        if (
+          streamRef.current?.getVideoTracks()[0] !==
+          nextVideoTrack
+        ) {
+          return;
+        }
+
+        stopShareView();
+        tabCleanupRef.current?.();
+
+        streamRef.current = null;
+        setStream(null);
+        setNotice("Screen sharing stopped.");
+      },
+      { once: true }
+    );
+  } catch (error) {
+    console.error("Screen capture error:", error);
+    setNotice("Sharing was cancelled or could not start.");
   }
+}
 
   function toggleTabAudio() {
     const tracks = stream?.getAudioTracks() ?? [];
@@ -1169,7 +1254,7 @@ streamRef.current
   return (
     <div className="fixed inset-0 z-[90] flex flex-col bg-[#0A0A0B] text-white lg:flex-row">
 
-      {/* LEFT: meeting video + transcript */}
+     
 
       <section className="flex min-h-0 flex-1 flex-col border-white/10 lg:border-r">
 

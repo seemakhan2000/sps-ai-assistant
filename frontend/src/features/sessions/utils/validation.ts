@@ -6,7 +6,6 @@ export function validateSessionForm(
 ): SessionFormErrors {
   const errors: SessionFormErrors = {};
 
-  // Role and company are required only for Interview mode (SRS 4.3).
   if (values.mode === "interview") {
     if (!values.role.trim()) {
       errors.role = "Enter the role you're interviewing for.";

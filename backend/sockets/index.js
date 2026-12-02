@@ -89,8 +89,6 @@ export function initializeSockets(httpServer) {
     });
 
     socket.on("disconnect", () => {
-      // Session records remain on the server.
-      // A temporary disconnect must not end a session.
     });
   });
 

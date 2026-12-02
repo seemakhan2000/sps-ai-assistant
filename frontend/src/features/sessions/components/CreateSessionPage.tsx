@@ -7,7 +7,7 @@ import { Bot, Video, X } from "lucide-react";
 import AppShell from "@/src/components/layout/Appshell";
 import type { DocumentItem } from "@/src/features/documents/utils/types";
 
-import { apiFetch } from "@/src/features/lib/api";
+import { apiFetch } from "@/src/lib/api";
 import { documentService } from "@/src/features/services/document.service";
 import { sessionService } from "@/src/features/services/session.service";
 import { answerService } from "../utils/Answer.service";
@@ -208,11 +208,6 @@ export default function CreateSessionPage({
     setShowLive(true);
   }
 
-  /* -----------------------------------------------
-     Exit flow
-  ------------------------------------------------ */
-
-  // Exit button in LiveSession -> build call details, open first modal
   function handleExitLive() {
     const started = startedAtRef.current ?? Date.now();
     const v = createdValues;

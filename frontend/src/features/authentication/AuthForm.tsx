@@ -16,7 +16,7 @@ import {
 
 import { authService } from "../services/auth.service";
 
-/** Where the user lands right after signing in or registering. */
+
 const AFTER_LOGIN_ROUTE = "/CallSessions";
 
 interface Props {

@@ -32,8 +32,6 @@ const answerSchema = new mongoose.Schema(
 
 export const Answer = mongoose.model("Answer", answerSchema);
 
-/* ------------------------------------------------- */
-
 const transcriptSchema = new mongoose.Schema(
   {
     sessionId: {

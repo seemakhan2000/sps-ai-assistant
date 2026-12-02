@@ -13,11 +13,9 @@ import Sidebar from "./Sidebar";
 interface Props {
   title: string;
   subtitle?: string;
-  /** Pass a function if the page needs the signed-in user. */
   children: ReactNode | ((user: User) => ReactNode);
 }
 
-/** Page frame for every logged-in route: auth check + Sidebar + Header. */
 export default function AppShell({ title, subtitle, children }: Props) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);

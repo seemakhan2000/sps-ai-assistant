@@ -11,9 +11,7 @@ import {
   X,
 } from "lucide-react";
 
-/* -------------------------------------------------
-   Helpers
-------------------------------------------------- */
+
 
 export function fileKey(file: File): string {
   return `${file.name}-${file.size}-${file.lastModified}`;
@@ -32,9 +30,7 @@ function fileMeta(file: File): string {
   return `${ext} · ${size}`;
 }
 
-/* -------------------------------------------------
-   Shared shell
-------------------------------------------------- */
+
 
 function Shell({
   titleId,
@@ -104,9 +100,6 @@ const secondaryBtn =
 const optionBtn =
   "flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-[14px] font-semibold text-slate-900 transition hover:bg-slate-50";
 
-/* -------------------------------------------------
-   1) Choose how to add
-------------------------------------------------- */
 
 export function AddDocumentChooser({
   onUpload,
@@ -151,9 +144,6 @@ export function AddDocumentChooser({
   );
 }
 
-/* -------------------------------------------------
-   2) Upload (multiple files, add more any time)
-------------------------------------------------- */
 
 export function UploadDocumentsModal({
   files,
@@ -285,9 +275,7 @@ export function UploadDocumentsModal({
   );
 }
 
-/* -------------------------------------------------
-   3) Scrape from URL
-------------------------------------------------- */
+
 
 export function ScrapeUrlModal({
   busy,

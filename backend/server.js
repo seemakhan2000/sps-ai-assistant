@@ -28,10 +28,8 @@ const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 
-// ==========================================
-// CORS CONFIGURATION
-// ==========================================
 
+// CORS CONFIGURATION
 const allowedOrigins = new Set(
   [
     env.FRONTEND_URL,
@@ -86,10 +84,8 @@ const corsOptions = {
   ]
 };
 
-// ==========================================
-// GLOBAL MIDDLEWARE
-// ==========================================
 
+// GLOBAL MIDDLEWARE
 app.use(helmet());
 app.use(compression());
 
@@ -106,10 +102,8 @@ app.use(express.urlencoded({
 
 app.use(cookieParser());
 
-// ==========================================
-// RATE LIMITING
-// ==========================================
 
+// RATE LIMITING
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 200,
@@ -126,10 +120,8 @@ const apiLimiter = rateLimit({
 
 app.use("/api", apiLimiter);
 
-// ==========================================
-// HEALTH CHECK
-// ==========================================
 
+// HEALTH CHECK
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
@@ -139,20 +131,16 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// ==========================================
-// API ROUTES
-// ==========================================
 
+// API ROUTES
 app.use("/api/auth", authRoutes);
 app.use("/api/sessions", sessionRoutes);
 app.use("/api/documents", documentRoutes);
 app.use("/api/models", modelRoutes);
 app.use("/api", answerRoutes);
 
-// ==========================================
-// ROOT ROUTE
-// ==========================================
 
+// ROOT ROUTE
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -160,17 +148,13 @@ app.get("/", (req, res) => {
   });
 });
 
-// ==========================================
-// ERROR HANDLING
-// ==========================================
 
+// ERROR HANDLING
 app.use(notFound);
 app.use(errorHandler);
 
-// ==========================================
-// DATABASE CONNECTION REUSE
-// ==========================================
 
+// DATABASE CONNECTION REUSE
 let databaseConnection;
 
 async function connectToDatabase() {
@@ -184,10 +168,8 @@ async function connectToDatabase() {
   return databaseConnection;
 }
 
-// ==========================================
-// LOCAL DEVELOPMENT SERVER
-// ==========================================
 
+// LOCAL DEVELOPMENT SERVER
 if (process.env.NODE_ENV !== "production") {
   const httpServer = http.createServer(app);
 
@@ -229,10 +211,8 @@ if (process.env.NODE_ENV !== "production") {
   process.on("SIGINT", shutdown);
 }
 
-// ==========================================
-// VERCEL SERVERLESS HANDLER
-// ==========================================
 
+// VERCEL SERVERLESS HANDLER
 export default async function handler(req, res) {
   try {
     await connectToDatabase();

@@ -7,10 +7,8 @@ import {
   TranscriptLine,
 } from "../models/Answer.model.js";
 
-/* -------------------------------------------------
-   GEMINI CONFIGURATION
-------------------------------------------------- */
 
+   //GEMINI CONFIGURATION
 const geminiApiKey = process.env.GEMINI_API_KEY;
 
 const ai = geminiApiKey
@@ -30,10 +28,7 @@ const ALLOWED_LANGUAGES = new Set([
   "ur-roman",
 ]);
 
-/* -------------------------------------------------
-   ANSWER FORMAT RULES
-------------------------------------------------- */
-
+//ANSWER FORMAT RULES
 const FORMAT_RULES = {
   bullet_points: "Answer in short, clear bullet points.",
 
@@ -44,10 +39,8 @@ const FORMAT_RULES = {
     "Answer as a complete, natural script the user can read aloud word for word.",
 };
 
-/* -------------------------------------------------
-   AUTHENTICATION HELPERS
-------------------------------------------------- */
 
+  // AUTHENTICATION HELPERS
 function getUserId(req) {
   return req.user?._id || req.user?.id || req.user?.userId;
 }
@@ -83,10 +76,8 @@ async function findOwnedSession(req) {
   return session;
 }
 
-/* -------------------------------------------------
-   SYSTEM PROMPT
-------------------------------------------------- */
 
+   //SYSTEM PROMPT
 function buildSystemPrompt(session) {
   const parts = [
     "You are SPS AI Assistant, a real-time AI assistant helping the user during a live call.",
@@ -126,10 +117,8 @@ function buildSystemPrompt(session) {
   return parts.join("\n\n");
 }
 
-/* -------------------------------------------------
-   IMAGE PARSER
-------------------------------------------------- */
 
+   //IMAGE PARSER
 function parseImage(dataUrl) {
   if (typeof dataUrl !== "string") {
     return null;
@@ -149,10 +138,8 @@ function parseImage(dataUrl) {
   };
 }
 
-/* -------------------------------------------------
-   POST /sessions/:sessionId/answers
-------------------------------------------------- */
 
+   //POST /sessions/:sessionId/answers
 export async function askAnswer(req, res) {
   try {
     if (!ai) {
@@ -197,7 +184,6 @@ export async function askAnswer(req, res) {
       });
     }
 
-    // The language chosen on the live screen overrides the session language.
     const answerLanguage = ALLOWED_LANGUAGES.has(language)
       ? language
       : session.language || "en";
@@ -206,7 +192,6 @@ export async function askAnswer(req, res) {
 
     let conversation = String(transcript || "");
 
-    // Review mode: if the browser sent no transcript, use the saved one.
     if (isReview && !conversation.trim()) {
       const saved = await TranscriptLine.find({
         sessionId: session._id,
@@ -292,10 +277,8 @@ export async function askAnswer(req, res) {
   }
 }
 
-/* -------------------------------------------------
-   GET /sessions/:sessionId/answers
-------------------------------------------------- */
 
+  // GET /sessions/:sessionId/answers
 export async function listAnswers(req, res) {
   try {
     const session = await findOwnedSession(req);
@@ -325,10 +308,8 @@ export async function listAnswers(req, res) {
   }
 }
 
-/* -------------------------------------------------
-   POST /sessions/:sessionId/transcript
-------------------------------------------------- */
 
+   //POST /sessions/:sessionId/transcript
 export async function saveTranscript(req, res) {
   try {
     const session = await findOwnedSession(req);
@@ -382,10 +363,7 @@ export async function saveTranscript(req, res) {
   }
 }
 
-/* -------------------------------------------------
-   GET /sessions/:sessionId/transcript
-------------------------------------------------- */
-
+//  GET /sessions/:sessionId/transcript
 export async function listTranscript(req, res) {
   try {
     const session = await findOwnedSession(req);
@@ -414,11 +392,9 @@ export async function listTranscript(req, res) {
   }
 }
 
-/* -------------------------------------------------
-   POST /sessions/:sessionId/transcribe
+/* POST /sessions/:sessionId/transcribe
    Tab audio chunk -> text
-------------------------------------------------- */
-
+ */
 export async function transcribeAudio(req, res) {
   try {
     if (!ai) {
@@ -491,11 +467,8 @@ export async function transcribeAudio(req, res) {
   }
 }
 
-/* -------------------------------------------------
-   POST /sessions/:sessionId/romanize
-   Urdu script -> Roman Urdu
-------------------------------------------------- */
-
+/*  POST /sessions/:sessionId/romanize
+   Urdu script -> Roman Urdu*/
 export async function romanizeText(req, res) {
   try {
     if (!ai) {

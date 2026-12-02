@@ -6,7 +6,6 @@ export const SESSION_ROUTES = {
   documents: "/documents"
 } as const;
 
-/** SRS 4.3: free-text instructions, maximum 20,000 characters. */
 export const INSTRUCTIONS_MAX_LENGTH = 20000;
 
 export const MODE_OPTIONS: { value: CreatableMode; label: string; hint: string }[] = [
@@ -50,10 +49,6 @@ export const PROVIDER_LABELS: Record<string, string> = {
   google: "Google"
 };
 
-/**
- * The SRS targets 50+ languages. Extend this list once the
- * speech-to-text provider is chosen and its language support is verified.
- */
 export const LANGUAGE_OPTIONS: { value: string; label: string }[] = [
   { value: "en", label: "English" },
   { value: "ur", label: "Urdu" },

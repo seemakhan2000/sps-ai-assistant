@@ -1,7 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
 
-/** Logo file lives in frontend/public/images. */
 const LOGO_SRC = "/images/logo-400.webp";
 
 const PRODUCT_LINKS = [
@@ -89,10 +88,10 @@ export default function Footer() {
 
         {/* Bottom bar */}
         <div className="border-t border-white/10 py-6 text-center text-xs text-blue-200/70 sm:text-left">
-         <p>
-  © 2026 Software Productivity Strategists. All
-  rights reserved.
-</p>
+          <p>
+            © 2026 Software Productivity Strategists. All
+            rights reserved.
+          </p>
         </div>
       </div>
     </footer>

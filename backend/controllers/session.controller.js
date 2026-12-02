@@ -6,15 +6,11 @@ import SessionNote from "../models/SessionNote.js";
 /* A live session older than this is closed automatically. */
 const LIVE_EXPIRY_MS = 30 * 60 * 1000;
 
-/**
- * Local async handler
- */
+/*Local async handler*/
 const asyncHandler = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
-/**
- * Application error
- */
+/*Application error*/
 class AppError extends Error {
   constructor(message, statusCode = 500) {
     super(message);
@@ -25,18 +21,14 @@ class AppError extends Error {
   }
 }
 
-/**
- * Validate MongoDB ObjectId
- */
+/* Validate MongoDB ObjectId*/
 const validateSessionId = (id) => {
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new AppError("Invalid session ID.", 400);
   }
 };
 
-/**
- * Get authenticated user's ID
- */
+/* Get authenticated user's ID*/
 const getUserId = (req) => {
   const userId = req.user?._id || req.user?.id;
 
@@ -47,9 +39,9 @@ const getUserId = (req) => {
   return userId;
 };
 
-/**
- * CREATE SESSION
- * POST /api/sessions
+/*
+  CREATE SESSION
+  POST /api/sessions
  */
 export const createSession = asyncHandler(async (req, res) => {
   const userId = getUserId(req);
@@ -111,7 +103,7 @@ export const createSession = asyncHandler(async (req, res) => {
   });
 });
 
-/**
+/*
  * GET ALL SESSIONS
  * GET /api/sessions
  */
@@ -340,7 +332,7 @@ export const startSession = asyncHandler(async (req, res) => {
   });
 });
 
-/**
+/*
  * END SESSION
  * POST /api/sessions/:id/end
  */

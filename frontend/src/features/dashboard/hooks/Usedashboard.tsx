@@ -7,7 +7,7 @@ import { authService } from "@/src/features/services/auth.service";
 import { sessionService } from "@/src/features/services/session.service";
 import type { User, Session } from "@/src/features/types/index";
 
-import { DASHBOARD_ROUTES } from "../../utils/Constants";
+import { DASHBOARD_ROUTES } from "../utils/Constants";
 
 function toMessage(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;

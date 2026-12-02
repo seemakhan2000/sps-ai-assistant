@@ -22,15 +22,11 @@ import EditSessionModal from "./EditSessionModal";
 import SessionLauncher from "./SessionLauncher";
 import SessionDetailsLoader from "./SessionDetailsLoader";
 
-/* -------------------------------------------------
-   Types & helpers
-------------------------------------------------- */
-
 type ModeFilter = "all" | "interview" | "regular" | "mock";
 type Status = "ready" | "live" | "past";
 type View = "grid" | "list";
 
-/* A live session older than this is treated as finished. */
+
 const LIVE_EXPIRY_MS = 30 * 60 * 1000;
 
 const TABS: { value: ModeFilter; label: string; icon?: typeof Briefcase }[] = [
@@ -128,9 +124,7 @@ function formatSpan(startIso: string, endIso: string) {
 const cap = (value: string) =>
   value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
 
-/* -------------------------------------------------
-   Small dropdown
-------------------------------------------------- */
+
 
 function Menu({
   trigger,
@@ -203,9 +197,6 @@ function MenuItem({
   );
 }
 
-/* -------------------------------------------------
-   Session card
-------------------------------------------------- */
 
 function SessionCard({
   session,
@@ -480,9 +471,6 @@ function SessionCard({
   );
 }
 
-/* -------------------------------------------------
-   Collapsible group
-------------------------------------------------- */
 
 function Group({
   title,
@@ -516,9 +504,6 @@ function Group({
   );
 }
 
-/* -------------------------------------------------
-   Board
-------------------------------------------------- */
 
 type Props = {
   sessions: unknown;

@@ -24,7 +24,7 @@ export function filterSessions(
   });
 }
 
-/** Active = Live + Ready to Start. Past = Ended. (SRS 4.2) */
+
 export function groupSessions(sessions: Session[]): SessionGroups {
   const sorted = [...sessions].sort(byNewest);
 

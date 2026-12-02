@@ -44,8 +44,6 @@ if (!result.success) {
 }
 
 const parsedEnv = result.data;
-
-// Production must use secure cross-origin cookies.
 if (parsedEnv.NODE_ENV === "production") {
   if (
     parsedEnv.COOKIE_SECURE !== "true" ||

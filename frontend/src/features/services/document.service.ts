@@ -1,5 +1,5 @@
 
-import { apiFetch } from "../lib/api";
+import { apiFetch } from "../../lib/api";
 
 import type {
   CreateManualDocumentPayload,

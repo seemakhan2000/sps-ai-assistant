@@ -163,7 +163,6 @@ function extractJobData(html, sourceUrl) {
         jobPosting = result;
       }
     } catch {
-      // Ignore invalid JSON-LD.
     }
   });
 

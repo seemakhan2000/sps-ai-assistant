@@ -6,9 +6,6 @@ import { Phone, Video } from "lucide-react";
 
 export type ToolId = "zoom" | "teams" | "meet" | "webex" | "phone";
 
-/* -------------------------------------------------
-   Icons
-------------------------------------------------- */
 
 export function ToolIcon({ id }: { id: ToolId }) {
   switch (id) {
