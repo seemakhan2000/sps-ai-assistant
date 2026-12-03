@@ -28,6 +28,13 @@ const sessionSchema = new mongoose.Schema(
       maxlength: 150
     },
 
+    jobDescription: {
+  type: String,
+  trim: true,
+  default: ""
+},
+  
+
     resumeDocumentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Document",

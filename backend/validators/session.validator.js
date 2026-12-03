@@ -11,6 +11,8 @@ const sessionBaseSchema = z.object({
 
   company: z.string().trim().max(150).optional().default(""),
 
+jobDescription: z.string().trim().optional().default(""),
+
   resumeDocumentId: objectIdSchema.nullable().optional(),
 
   documentIds: z.array(objectIdSchema).max(20).default([]),
