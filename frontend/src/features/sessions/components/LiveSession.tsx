@@ -698,13 +698,15 @@ async function changeTab() {
   }
 
   try {
-    const next = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
-      audio: true,
-      selfBrowserSurface: "exclude",
-      surfaceSwitching: "include",
-      systemAudio: "include",
-    } as unknown as DisplayMediaStreamOptions);
+   const next = await navigator.mediaDevices.getDisplayMedia({
+  video: true,
+  audio: true,
+  selfBrowserSurface: "include",
+  surfaceSwitching: "include",
+  systemAudio: "include",
+  monitorTypeSurfaces: "include",
+} as unknown as DisplayMediaStreamOptions);
+
 
     const nextVideoTrack = next.getVideoTracks()[0];
 
