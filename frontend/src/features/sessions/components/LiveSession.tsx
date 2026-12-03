@@ -693,8 +693,6 @@ async function openShareView() {
 }
 
  /* ---------------- Change meeting tab ---------------- */
-
-
 async function changeTab() {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     setNotice("Your browser does not support screen sharing.");
@@ -702,14 +700,13 @@ async function changeTab() {
   }
 
   try {
-    const next =
-      await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: true,
-        selfBrowserSurface: "exclude",
-        surfaceSwitching: "include",
-        systemAudio: "include",
-      } as unknown as DisplayMediaStreamOptions);
+    const next = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: true,
+      selfBrowserSurface: "exclude",
+      surfaceSwitching: "include",
+      systemAudio: "include",
+    } as unknown as DisplayMediaStreamOptions);
 
     const nextVideoTrack = next.getVideoTracks()[0];
 
@@ -719,7 +716,6 @@ async function changeTab() {
       return;
     }
 
-    // Update the separate Share View window if it is active.
     const sender = shareVideoSenderRef.current;
 
     if (sender) {
@@ -732,8 +728,9 @@ async function changeTab() {
           ?.getTracks()
           .forEach((track) => track.stop());
 
-        outgoingShareStreamRef.current =
-          new MediaStream([outgoingVideoTrack]);
+        outgoingShareStreamRef.current = new MediaStream([
+          outgoingVideoTrack,
+        ]);
       } catch (error) {
         console.error("Share View track update failed:", error);
 
@@ -745,18 +742,15 @@ async function changeTab() {
       }
     }
 
-    // Stop previous audio transcription before changing streams.
     tabCleanupRef.current?.();
     stopListening();
 
     const previousStream = streamRef.current;
 
-    // Update the active stream.
     streamRef.current = next;
     setStream(next);
     setAudioOn(true);
 
-    // Stop the old stream after switching.
     previousStream
       ?.getTracks()
       .forEach((track) => track.stop());
@@ -774,7 +768,6 @@ async function changeTab() {
       `Sharing changed successfully. Selected source: ${sourceName}.`
     );
 
-    // Detect when the user stops sharing from the system UI.
     nextVideoTrack.addEventListener(
       "ended",
       () => {
@@ -795,11 +788,33 @@ async function changeTab() {
       { once: true }
     );
   } catch (error) {
+    if (
+      error instanceof DOMException &&
+      error.name === "NotAllowedError"
+    ) {
+      setNotice(
+        "Screen sharing was cancelled. Please click Change tab and allow sharing."
+      );
+      return;
+    }
+
+    if (
+      error instanceof DOMException &&
+      error.name === "NotFoundError"
+    ) {
+      setNotice("No screen or browser tab was selected.");
+      return;
+    }
+
     console.error("Screen capture error:", error);
-    setNotice("Sharing was cancelled or could not start.");
+
+    setNotice(
+      error instanceof Error
+        ? `Screen sharing failed: ${error.message}`
+        : "Unable to start screen sharing. Please try again."
+    );
   }
 }
-
   function toggleTabAudio() {
     const tracks = stream?.getAudioTracks() ?? [];
     const next = !audioOn;
@@ -980,86 +995,129 @@ async function changeTab() {
     [addLine]
   );
 
-  const startTabTranscription = useCallback(() => {
-    const audioTrack =
-      streamRef.current?.getAudioTracks()[0];
+  
+const startTabTranscription = useCallback(() => {
+  const audioTrack = streamRef.current?.getAudioTracks()[0];
 
-    if (!audioTrack) {
-      setNotice(
-        'No tab audio. Click "Change tab", pick a Chrome Tab and tick "Also share tab audio".'
-      );
-      return false;
-    }
+  if (!audioTrack || audioTrack.readyState !== "live") {
+    setNotice(
+      'Tab audio is not available. Click "Change tab" and select a Chrome tab with "Also share tab audio" enabled.'
+    );
+    return false;
+  }
 
-    if (typeof MediaRecorder === "undefined") {
-      setNotice(
-        "Audio recording is not supported in this browser."
-      );
-      return false;
-    }
+  if (typeof MediaRecorder === "undefined") {
+    setNotice("Audio recording is not supported in this browser.");
+    return false;
+  }
 
-    const mime = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/ogg;codecs=opus",
-    ].find((type) => MediaRecorder.isTypeSupported(type));
+  const mime = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/ogg;codecs=opus",
+  ].find((type) => MediaRecorder.isTypeSupported(type));
 
-    if (!mime) {
-      setNotice(
-        "This browser cannot record tab audio. Use Chrome or Edge."
-      );
-      return false;
-    }
+  if (!mime) {
+    setNotice("This browser cannot record tab audio. Use Chrome or Edge.");
+    return false;
+  }
 
-    tabCleanupRef.current?.();
+  // Stop any previous transcription.
+  tabCleanupRef.current?.();
 
-    streamRef.current
-      ?.getAudioTracks()
-      .forEach((track) => {
-        track.enabled = true;
-      });
+  streamRef.current?.getAudioTracks().forEach((track) => {
+    track.enabled = true;
+  });
 
-    setAudioOn(true);
+  setAudioOn(true);
 
-    const audioStream = new MediaStream([audioTrack]);
+  const audioStream = new MediaStream([audioTrack]);
 
+  let ctx: AudioContext | null = null;
+  let meter: ReturnType<typeof setInterval> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  let active = true;
+  let recorder: MediaRecorder | null = null;
+  let peak = 0;
+
+  try {
     const AudioCtx =
       window.AudioContext ||
       (window as any).webkitAudioContext;
 
-    const ctx: AudioContext = new AudioCtx();
+    if (AudioCtx) {
+      ctx = new AudioCtx();
 
-    void ctx.resume();
+      const source = ctx.createMediaStreamSource(audioStream);
+      const analyser = ctx.createAnalyser();
 
-    const source = ctx.createMediaStreamSource(audioStream);
-    const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
 
-    analyser.fftSize = 1024;
-    source.connect(analyser);
+      const buffer = new Uint8Array(analyser.fftSize);
 
-    const buffer = new Uint8Array(analyser.fftSize);
-    let peak = 0;
+      void ctx.resume();
 
-    const meter = setInterval(() => {
-      analyser.getByteTimeDomainData(buffer);
+      meter = setInterval(() => {
+        if (!active) return;
 
-      for (let i = 0; i < buffer.length; i++) {
-        const diff = Math.abs(buffer[i] - 128);
+        analyser.getByteTimeDomainData(buffer);
 
-        if (diff > peak) peak = diff;
+        for (let i = 0; i < buffer.length; i++) {
+          const diff = Math.abs(buffer[i] - 128);
+
+          if (diff > peak) peak = diff;
+        }
+      }, 80);
+    }
+  } catch (error) {
+    console.error("Audio analyser error:", error);
+    setNotice("Unable to initialize tab audio. Please try again.");
+    ctx?.close().catch(() => {});
+    return false;
+  }
+
+  const cleanup = () => {
+    active = false;
+
+    if (meter) clearInterval(meter);
+    if (timer) clearTimeout(timer);
+
+    try {
+      if (recorder && recorder.state !== "inactive") {
+        recorder.stop();
       }
-    }, 80);
+    } catch (error) {
+      console.warn("Recorder cleanup:", error);
+    }
 
-    let active = true;
-    let recorder: MediaRecorder | null = null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    ctx?.close().catch(() => {});
 
-    const cycle = () => {
-      if (!active) return;
+    if (tabCleanupRef.current === cleanup) {
+      tabCleanupRef.current = null;
+    }
 
-      const parts: Blob[] = [];
-      let heard = 0;
+    setTabListening(false);
+    setListening(false);
+    setInterim("");
+  };
 
+  tabCleanupRef.current = cleanup;
+
+  const cycle = () => {
+    if (!active) return;
+
+    if (audioTrack.readyState !== "live") {
+      setNotice("Tab audio stopped. Please select the tab again.");
+      cleanup();
+      return;
+    }
+
+    const parts: Blob[] = [];
+    let heard = 0;
+
+    try {
       const rec = new MediaRecorder(audioStream, {
         mimeType: mime,
       });
@@ -1073,7 +1131,16 @@ async function changeTab() {
         }
       };
 
+      rec.onerror = (event) => {
+        console.error("MediaRecorder error:", event);
+
+        setNotice("Tab audio recording failed. Please reconnect audio.");
+        cleanup();
+      };
+
       rec.onstop = () => {
+        if (!active) return;
+
         const blob = new Blob(parts, { type: mime });
 
         if (
@@ -1082,76 +1149,67 @@ async function changeTab() {
         ) {
           void sendChunk(blob, mime);
         }
+
+        // Start the next recording only after the previous
+        // recorder has completely stopped.
+        if (active) {
+          timer = setTimeout(cycle, 100);
+        }
       };
 
       rec.start();
 
       timer = setTimeout(() => {
+        if (!active) return;
+
         heard = peak;
 
         if (rec.state === "recording") {
           rec.stop();
         }
-
-        cycle();
       }, CHUNK_MS);
-    };
+    } catch (error) {
+      console.error("MediaRecorder start error:", error);
 
-    tabCleanupRef.current = () => {
-      active = false;
+      setNotice(
+        error instanceof Error
+          ? `Audio recording error: ${error.message}`
+          : "Unable to start tab audio recording."
+      );
 
-      clearInterval(meter);
+      cleanup();
+    }
+  };
 
-      if (timer) {
-        clearTimeout(timer);
-      }
+  cycle();
 
-      try {
-        if (
-          recorder &&
-          recorder.state === "recording"
-        ) {
-          recorder.stop();
-        }
-      } catch {
-        // Recorder already stopped.
-      }
+  if (!active) return false;
 
-      ctx.close().catch(() => {});
+  setTabListening(true);
+  setListening(true);
 
-      tabCleanupRef.current = null;
-
-      setTabListening(false);
-      setListening(false);
-      setInterim("");
-    };
-
-    cycle();
-
-    setTabListening(true);
-    setListening(true);
-
-    return true;
-  }, [sendChunk]);
+  return true;
+}, [sendChunk]);
 
   const hasAudio =
     (stream?.getAudioTracks().length ?? 0) > 0;
-
-  function toggleListening() {
-    if (listening) {
-      tabCleanupRef.current?.();
-      stopListening();
-      return;
-    }
-
-    if (hasAudio) {
-      startTabTranscription();
-      startListening();
-    } else {
-      startListening();
-    }
+function toggleListening() {
+  if (listening) {
+    tabCleanupRef.current?.();
+    stopListening();
+    return;
   }
 
+  if (hasAudio) {
+    const started = startTabTranscription();
+
+    if (started) {
+      startListening();
+    }
+  } else {
+    startListening();
+  }
+}
   function changeLanguage(next: string) {
     setLang(next);
     langRef.current = next;

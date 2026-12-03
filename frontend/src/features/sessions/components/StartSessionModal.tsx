@@ -75,14 +75,13 @@ export default function StartSessionModal({
               Free session
             </p>
 
-            <p className="text-[18px] font-semibold leading-7 text-white">
-              10 min · Free
-            </p>
+           <p className="text-[18px] font-semibold leading-7 text-white">
+  Unlimited · Free
+</p>
 
-            <p className="mt-3 text-[15px] leading-6 text-[#9AA8CF]">
-              12-minute wait between free sessions.
-            </p>
-
+<p className="mt-3 text-[15px] leading-6 text-[#9AA8CF]">
+  Start your free session anytime.
+</p>
             <button
               type="button"
               onClick={onStartFree}
