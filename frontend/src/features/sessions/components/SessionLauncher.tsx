@@ -108,7 +108,6 @@ export default function SessionLauncher({
     <LiveSession
       stream={stream}
       language={language}
-      durationSeconds={600}
       planLabel="Free"
       title="SPS AI Assistant"
       onRequestAnswer={async (request) => {

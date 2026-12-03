@@ -37,7 +37,6 @@ type Props = {
   stream: MediaStream | null;
   language?: string;
   autoAnswerDefault?: boolean;
-  durationSeconds?: number;
   planLabel?: string;
   title?: string;
   onRequestAnswer?: (request: AnswerRequest) => Promise<string>;
@@ -179,7 +178,6 @@ export default function LiveSession({
   stream: initialStream,
   language = "en",
   autoAnswerDefault = false,
-  durationSeconds = 600,
   planLabel = "Free",
   title = "AI Assistant",
   onRequestAnswer,
@@ -194,7 +192,7 @@ export default function LiveSession({
 
   const [audioOn, setAudioOn] = useState(true);
   const [lang, setLang] = useState(language);
-  const [remaining, setRemaining] = useState(durationSeconds);
+  
 
   const [listening, setListening] = useState(false);
   const [tabListening, setTabListening] = useState(false);
@@ -1245,22 +1243,8 @@ function toggleListening() {
     onExit();
   }, [onExit]);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setRemaining((value) =>
-        Math.max(0, value - 1)
-      );
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (remaining === 0) {
-      exit();
-    }
-  }, [remaining, exit]);
-
+ 
+  
  useEffect(() => {
   return () => {
     wantListeningRef.current = false;

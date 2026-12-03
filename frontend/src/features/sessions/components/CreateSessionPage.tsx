@@ -441,7 +441,6 @@ export default function CreateSessionPage({
         <LiveSession
           stream={liveStream}
           language={createdValues.language}
-          durationSeconds={600}
           planLabel="Free"
           title="SPS AI Assistant"
           onRequestAnswer={async (request) => {
