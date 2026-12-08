@@ -30,7 +30,6 @@ function createToken(userId) {
 function setAuthCookie(res, token) {
   res.cookie("sps_access_token", token, cookieOptions);
 }
-
 function publicUser(user) {
   return {
     id: user._id,
@@ -38,7 +37,8 @@ function publicUser(user) {
     email: user.email,
     theme: user.theme,
     emailVerified: user.emailVerified,
-    accountStatus: user.accountStatus
+    status: user.status,
+    hasGeminiKey: Boolean(user.hasGeminiKey)
   };
 }
 
@@ -103,7 +103,7 @@ export const login = asyncHandler(async (req, res) => {
     user.passwordHash
   );
 
-  if (!passwordMatches || user.accountStatus !== "active") {
+ if (!passwordMatches) {
     throw new AppError(
       "Invalid email or password.",
       401,
@@ -137,11 +137,17 @@ export const logout = asyncHandler(async (req, res) => {
   });
 });
 
+
 export const getMe = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id);
+
+  if (!user) {
+    throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
+  }
+
+  res.set("Cache-Control", "no-store");
   res.json({
     success: true,
-    data: {
-      user: publicUser(req.user)
-    }
+    data: { user: publicUser(user) }
   });
 });

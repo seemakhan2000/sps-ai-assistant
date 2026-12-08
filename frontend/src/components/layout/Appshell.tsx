@@ -24,10 +24,10 @@ export default function AppShell({ title, subtitle, children }: Props) {
     let cancelled = false;
 
     authService
-      .getMe()
-      .then((result) => {
-        if (!cancelled) setUser(result.data.user);
-      })
+  .me()
+  .then((result) => {
+    if (!cancelled) setUser(result as unknown as typeof user);
+  })
       .catch(() => {
         if (!cancelled) router.replace("/login");
       });

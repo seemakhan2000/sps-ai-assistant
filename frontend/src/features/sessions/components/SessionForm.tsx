@@ -22,9 +22,6 @@ import {
 import type { DocumentItem } from "@/src/features/documents/utils/types";
 import type { SessionFormValues } from "../types";
 
-/* -------------------------------------------------
-   Types
-------------------------------------------------- */
 
 type Mode = SessionFormValues["mode"];
 
@@ -50,9 +47,6 @@ type Props = {
   onImportJobLink?: (url: string) => Promise<ImportedJob>;
 };
 
-/* -------------------------------------------------
-   Helpers
-------------------------------------------------- */
 
 function pick(item: unknown, keys: string[]): string {
   if (typeof item === "string") return item;
@@ -125,9 +119,6 @@ const ANSWER_FORMATS = [
   { value: "full_script", label: "Full script" },
 ] as const;
 
-/* -------------------------------------------------
-   Shared styles
-------------------------------------------------- */
 
 const labelCls = "mb-2.5 block text-[15px] font-medium text-[#111111]";
 
@@ -140,9 +131,6 @@ const selectCls =
 const pillSelectCls =
   "h-10 w-full appearance-none rounded-[10px] border border-[#E3E5E9] bg-white pl-3.5 pr-9 text-[14px] text-[#111111] transition focus:outline-none focus:ring-2 focus:ring-[#111111]/10 disabled:cursor-not-allowed disabled:text-[#8A8F9C]";
 
-/* -------------------------------------------------
-   Select wrapper
-------------------------------------------------- */
 
 function SelectBox({
   value,
@@ -175,10 +163,6 @@ function SelectBox({
     </div>
   );
 }
-
-/* -------------------------------------------------
-   Preferences UI helpers
-------------------------------------------------- */
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return <p className="mb-1.5 text-[13px] text-[#6B7280]">{children}</p>;
@@ -241,10 +225,6 @@ function Toggle({
     </button>
   );
 }
-
-/* -------------------------------------------------
-   Documents multi-select
-------------------------------------------------- */
 
 function DocumentsSelect({
   documents,
@@ -354,9 +334,6 @@ function DocumentsSelect({
   );
 }
 
-/* -------------------------------------------------
-   Session Form
-------------------------------------------------- */
 
 export default function SessionForm({
   initialValues,

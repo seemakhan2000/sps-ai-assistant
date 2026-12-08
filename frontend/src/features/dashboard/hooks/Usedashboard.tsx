@@ -21,30 +21,28 @@ export function useDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+const load = useCallback(async () => {
+  const [userResult, sessionResult] = await Promise.allSettled([
+    authService.me(),
+    sessionService.list()
+  ]);
 
-  const load = useCallback(async () => {
-    const [userResult, sessionResult] = await Promise.allSettled([
-      authService.getMe(),
-      sessionService.list()
-    ]);
+  // No valid user means the login has expired.
+  if (userResult.status === "rejected") {
+    router.replace(DASHBOARD_ROUTES.login);
+    return;
+  }
 
-    // No valid user means the login has expired.
-    if (userResult.status === "rejected") {
-      router.replace(DASHBOARD_ROUTES.login);
-      return;
-    }
+  setUser(userResult.value as unknown as User);
 
-    setUser(userResult.value.data.user);
+  if (sessionResult.status === "fulfilled") {
+    setSessions(sessionResult.value.data.sessions);
+  } else {
+    setError("We couldn't load your sessions. Refresh the page to try again.");
+  }
 
-    if (sessionResult.status === "fulfilled") {
-      setSessions(sessionResult.value.data.sessions);
-    } else {
-      setError("We couldn't load your sessions. Refresh the page to try again.");
-    }
-
-    setLoading(false);
-  }, [router]);
-
+  setLoading(false);
+}, [router]);
   useEffect(() => {
     load();
   }, [load]);

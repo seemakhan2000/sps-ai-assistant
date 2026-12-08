@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import Footer from "@/src/components/layout/Footer";
+import AdminLoginModal from "@/src/features/authentication/AdminLoginModal";
 
 const manrope = Manrope({ subsets: ["latin"], display: "swap" });
 
@@ -474,7 +475,7 @@ function BrandMark() {
 }
 
 /** Menu for small screens, where the centre nav links are hidden. */
-function MobileMenu() {
+function MobileMenu({ onAdminClick }: { onAdminClick: () => void }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -522,6 +523,17 @@ function MobileMenu() {
           <Link href="/register" className={`mt-5 w-full ${primaryBtn}`}>
             Get Started
           </Link>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onAdminClick();
+            }}
+            className={`mt-3 w-full ${secondaryBtn}`}
+          >
+            Admin Panel
+          </button>
         </div>
       )}
     </div>
@@ -560,6 +572,8 @@ function SectionHeading({
 /* -------------------------------------------------------------------------- */
 
 export default function HomePage() {
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+
   return (
     <div className={`${manrope.className} min-h-screen bg-white text-slate-900 antialiased`}>
       <style dangerouslySetInnerHTML={{ __html: ANIMATION_CSS }} />
@@ -605,7 +619,14 @@ export default function HomePage() {
             >
               Get Started
             </Link>
-            <MobileMenu />
+            <button
+              type="button"
+              onClick={() => setAdminModalOpen(true)}
+              className={`hidden h-10 items-center rounded-lg border border-[#13296B] bg-white px-5 text-sm font-semibold text-[#13296B] transition-colors hover:bg-[#F5F8FF] sm:inline-flex ${focusRing}`}
+            >
+              Admin Panel
+            </button>
+            <MobileMenu onAdminClick={() => setAdminModalOpen(true)} />
           </div>
         </div>
       </header>
@@ -838,7 +859,11 @@ export default function HomePage() {
         </section>
       </main>
 
-      {/* ----------------------------- FOOTER ----------------------------- */}
+      {/* ------------------------- ADMIN LOGIN MODAL ------------------------ */}
+      <AdminLoginModal
+        isOpen={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+      />
       <Footer />
     </div>
   );

@@ -123,8 +123,8 @@ function NavLink({
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${FOCUS_RING_DARK} ${active
-          ? "bg-white/15 text-white"
-          : "text-blue-100/80 hover:bg-white/10 hover:text-white"
+        ? "bg-white/15 text-white"
+        : "text-blue-100/80 hover:bg-white/10 hover:text-white"
         }`}
     >
 
@@ -433,9 +433,7 @@ function SidebarContent({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Exports                                                                   */
-/* -------------------------------------------------------------------------- */
+
 
 interface SidebarProps {
   /** Override the default logout (e.g. NextAuth `signOut`). */

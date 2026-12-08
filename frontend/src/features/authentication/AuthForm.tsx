@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+
 import {
   Eye,
   EyeOff,
@@ -16,13 +17,9 @@ import {
 
 import { authService } from "../services/auth.service";
 
-
-const AFTER_LOGIN_ROUTE = "/CallSessions";
-
 interface Props {
   mode: "login" | "register";
 }
-
 export default function AuthForm({ mode }: Props) {
   const router = useRouter();
 
@@ -36,40 +33,44 @@ export default function AuthForm({ mode }: Props) {
 
   const isRegister = mode === "register";
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    if (loading) return;
+  if (loading) return;
 
-    setLoading(true);
-    setError("");
+  setLoading(true);
+  setError("");
 
-    try {
-      if (isRegister) {
-        await authService.register({
-          name: name.trim(),
-          email: email.trim(),
-          password,
-        });
-      } else {
-        await authService.login({
-          email: email.trim(),
-          password,
-        });
-      }
+  try {
+    if (isRegister) {
+      await authService.register({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+      });
 
-      router.replace(AFTER_LOGIN_ROUTE);
-      router.refresh();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong. Please try again."
-      );
-    } finally {
-      setLoading(false);
+      router.replace("/pending-approval");
+    } else {
+      await authService.login({
+        email: email.trim(),
+        password,
+      });
+
+      router.replace("/CallSessions");
     }
+
+    router.refresh();
+  } catch (err) {
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Unable to sign in. Please try again."
+    );
+  } finally {
+    setLoading(false);
   }
+}
+
 
   return (
     <main className="flex min-h-screen w-full items-center justify-center bg-[#F4F6FA] p-4 sm:p-6 lg:p-8">
