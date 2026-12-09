@@ -9,9 +9,6 @@ import {
   type AuthUser,
 } from "../services/auth.service";
 
-// pending : sirf un users ke liye jo approved nahi hain
-// apikey  : approved users (key add ya change karne ke liye)
-// app     : approved + Gemini key wale users
 export type GuardStage = "pending" | "apikey" | "app";
 
 function isAllowed(stage: GuardStage, user: AuthUser) {
@@ -40,7 +37,6 @@ export function useAccessGuard(stage: GuardStage, pollMs = 0) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
       }
-      // Network error par polling mein kuch nahi karte, agli dafa dobara check hoga
     }
   }, [stage, router]);
 

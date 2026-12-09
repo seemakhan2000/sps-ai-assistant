@@ -57,9 +57,6 @@ import {
   fileKey,
 } from "./AddDocumentModals";
 
-/* -------------------------------------------------
-   Constants
-------------------------------------------------- */
 
 type Tab = "all" | Origin;
 type View = "grid" | "list";
@@ -81,9 +78,6 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-/* -------------------------------------------------
-   Preview (the text the AI reads, drawn like a page)
-------------------------------------------------- */
 
 function DocumentPreview({ doc }: { doc: DocumentItem }) {
   const text = textOf(doc).replace(/\s+/g, " ").trim().slice(0, 1400);
@@ -128,10 +122,6 @@ function DocumentPreview({ doc }: { doc: DocumentItem }) {
   );
 }
 
-/* -------------------------------------------------
-   Card
-------------------------------------------------- */
-
 function DocumentCard({
   doc,
   view,
@@ -152,7 +142,6 @@ function DocumentCard({
   const name = fullName(doc);
   const origin = originOf(doc);
 
-  // The whole card opens the document (keyboard accessible too).
   const openProps = {
     role: "button" as const,
     tabIndex: 0,
@@ -276,9 +265,6 @@ function DocumentCard({
   );
 }
 
-/* -------------------------------------------------
-   Page
-------------------------------------------------- */
 
 const inputClass =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-[14px] text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-blue-900 focus:ring-2 focus:ring-blue-900/10";
@@ -291,7 +277,6 @@ export default function DocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Add-document modals
   const [modal, setModal] = useState<ModalName>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -331,9 +316,7 @@ export default function DocumentsPage() {
     void loadDocuments();
   }, [loadDocuments]);
 
-  /* -----------------------------------------------
-     Add document modals
-  ------------------------------------------------ */
+
 
   function openChooser() {
     setError("");
@@ -357,7 +340,6 @@ export default function DocumentsPage() {
     setModal("choose");
   }
 
-  // "Upload document" → open the upload modal and the file picker together
   function chooseUpload() {
     setModalError("");
     setModal("upload");
@@ -375,7 +357,6 @@ export default function DocumentsPage() {
     setShowManual(true);
   }
 
-  // Validate and add files to the list (works for picker and drag & drop)
   function addFiles(list: FileList | File[]) {
     const incoming = Array.from(list);
     const valid: File[] = [];
@@ -409,7 +390,6 @@ export default function DocumentsPage() {
     setPendingFiles((current) => current.filter((_, i) => i !== index));
   }
 
-  // Upload every file in the list, one by one
   async function uploadPending() {
     if (pendingFiles.length === 0) return;
 
@@ -441,7 +421,6 @@ export default function DocumentsPage() {
     setModal(null);
   }
 
-  // Scrape a URL (uses the first matching method on your document service)
   async function handleScrape(url: string) {
     const service = documentService as unknown as Record<
       string,
@@ -472,9 +451,6 @@ export default function DocumentsPage() {
     }
   }
 
-  /* -----------------------------------------------
-     Manual document
-  ------------------------------------------------ */
 
   async function handleManualSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

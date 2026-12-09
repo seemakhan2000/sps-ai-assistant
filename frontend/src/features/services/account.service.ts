@@ -1,5 +1,5 @@
 
-import { apiFetch } from "@/src/features/lib/api";
+import { apiFetch } from "../../lib/api";
 
 export interface AccountUser {
   id: string;
