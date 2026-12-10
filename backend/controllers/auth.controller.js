@@ -6,6 +6,7 @@ import User from "../models/User.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { sendNewUserNotification } from "../utils/mailer.js";
 
 const cookieOptions = {
   httpOnly: true,
@@ -69,6 +70,10 @@ export const register = asyncHandler(async (req, res) => {
     email: normalizedEmail,
     passwordHash
   });
+
+  sendNewUserNotification(user).catch((err) =>
+    console.error("Admin email failed:", err.message)
+  );
 
   const token = createToken(user._id);
 

@@ -33,8 +33,6 @@ export const protect = asyncHandler(async (req, res, next) => {
   req.user = user;
   next();
 });
-
-// Sirf admin-approved users
 export const requireApproved = (req, res, next) => {
   if (req.user.status !== "approved") {
     return next(
@@ -44,7 +42,6 @@ export const requireApproved = (req, res, next) => {
   next();
 };
 
-// Approved + Gemini key save ho chuki ho
 export const requireGeminiKey = (req, res, next) => {
   if (!req.user.hasGeminiKey) {
     return next(
