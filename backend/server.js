@@ -176,43 +176,13 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-/* =====================================================
-   ADMIN ROUTES
-===================================================== */
-
-// Public:
-// POST /api/admin/login
-//
-// Protected:
-// GET /api/admin/stats
-// GET /api/admin/users
-// PATCH /api/admin/users/:id/status
-//
-// Admin cookie authentication is handled inside
-// adminRoute.js using adminProtect.
 
 app.use("/api/admin", adminRoute);
 
-/* =====================================================
-   USER AUTHENTICATION ROUTES
-===================================================== */
-
-// User login, registration and profile routes
 app.use("/api/auth", authRoutes);
 
-/* =====================================================
-   API KEY ROUTES
-===================================================== */
-
-// Logged-in users can save their Gemini API key.
-// These routes use their own authentication middleware.
 app.use("/api/settings/api-key", apiKeyRoutes);
 
-/* =====================================================
-   PROTECTED USER ROUTES
-===================================================== */
-
-// Approved users only
 app.use(
   "/api/sessions",
   protect,
@@ -234,9 +204,6 @@ app.use(
   modelRoutes
 );
 
-/* =====================================================
-   AI ANSWER ROUTES
-===================================================== */
 
 // Authentication + approved account + Gemini API key
 app.use(
@@ -247,9 +214,6 @@ app.use(
   answerRoutes
 );
 
-/* =====================================================
-   ROOT ROUTE
-===================================================== */
 
 app.get("/", (req, res) => {
   return res.status(200).json({

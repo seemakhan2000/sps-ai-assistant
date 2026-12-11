@@ -1,20 +1,19 @@
+
 import { GoogleGenAI } from "@google/genai";
 import mongoose from "mongoose";
 
+import User from "../models/User.js";
 import Session from "../models/Session.js";
+
 import {
   Answer,
   TranscriptLine,
 } from "../models/Answer.model.js";
 
+import { decrypt } from "../utils/crypto.js";
 
-   //GEMINI CONFIGURATION
-const geminiApiKey = process.env.GEMINI_API_KEY;
-
-const ai = geminiApiKey
-  ? new GoogleGenAI({ apiKey: geminiApiKey })
-  : null;
-
+// GEMINI MODEL CONFIGURATION
+// API key is NEVER loaded from .env.
 const AI_MODEL =
   process.env.DEFAULT_AI_MODEL || "gemini-2.5-flash";
 
@@ -28,7 +27,7 @@ const ALLOWED_LANGUAGES = new Set([
   "ur-roman",
 ]);
 
-//ANSWER FORMAT RULES
+// ANSWER FORMAT RULES
 const FORMAT_RULES = {
   bullet_points: "Answer in short, clear bullet points.",
 
@@ -39,12 +38,92 @@ const FORMAT_RULES = {
     "Answer as a complete, natural script the user can read aloud word for word.",
 };
 
-
-  // AUTHENTICATION HELPERS
+// AUTHENTICATION HELPERS
 function getUserId(req) {
   return req.user?._id || req.user?.id || req.user?.userId;
 }
 
+// GET USER'S OWN GEMINI API KEY
+async function getUserGeminiAI(userId) {
+  const user = await User.findById(userId)
+    .select("+geminiKeyEnc")
+    .lean();
+
+  if (!user || !user.hasGeminiKey || !user.geminiKeyEnc) {
+    const error = new Error(
+      "Please add your Gemini API key in Settings to use AI features."
+    );
+
+    error.statusCode = 403;
+    throw error;
+  }
+
+  let apiKey;
+
+  try {
+    apiKey = decrypt(user.geminiKeyEnc);
+  } catch (err) {
+    console.error("Gemini API key decryption failed:", err);
+
+    const error = new Error(
+      "Unable to access your saved Gemini API key. Please add it again."
+    );
+
+    error.statusCode = 500;
+    throw error;
+  }
+
+  if (!apiKey || typeof apiKey !== "string") {
+    const error = new Error(
+      "Your saved Gemini API key is invalid. Please add it again."
+    );
+
+    error.statusCode = 403;
+    throw error;
+  }
+
+  return new GoogleGenAI({
+    apiKey,
+  });
+}
+
+// RETRY GEMINI REQUEST ON TEMPORARY ERRORS
+async function generateContentWithRetry(ai, request) {
+  const maxRetries = 2;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await ai.models.generateContent(request);
+    } catch (error) {
+      const status = Number(error.status || error.statusCode);
+
+      const retryableStatuses = [
+        408, 429, 500, 502, 503, 504, 529
+      ];
+
+      if (
+        !retryableStatuses.includes(status) ||
+        attempt === maxRetries
+      ) {
+        throw error;
+      }
+
+      const delay =
+        1000 * Math.pow(2, attempt) +
+        Math.floor(Math.random() * 500);
+
+      console.warn(
+        `Gemini temporary error ${status}. Retry ${attempt + 1}/${maxRetries} after ${delay}ms.`
+      );
+
+      await new Promise((resolve) =>
+        setTimeout(resolve, delay)
+      );
+    }
+  }
+}
+
+// FIND USER'S OWN SESSION
 async function findOwnedSession(req) {
   const userId = getUserId(req);
 
@@ -76,27 +155,34 @@ async function findOwnedSession(req) {
   return session;
 }
 
-
-   //SYSTEM PROMPT
+// SYSTEM PROMPT
 function buildSystemPrompt(session) {
   const parts = [
     "You are SPS AI Assistant, a real-time AI assistant helping the user during a live call.",
     "Give a direct, accurate and useful answer immediately.",
     "Do not include unnecessary introductions or preambles.",
     "Keep answers concise unless detailed information is required.",
-    FORMAT_RULES[session.answerFormat] || FORMAT_RULES.bullet_points,
+
+    FORMAT_RULES[session.answerFormat] ||
+      FORMAT_RULES.bullet_points,
+
     session.language === "ur-roman"
       ? "Reply in Roman Urdu (Urdu written in English letters), not Urdu script. Keep technical terms in English."
       : `Reply in this language code: ${session.language || "en"}.`,
   ];
 
-  if (session.mode === "interview" || session.mode === "mock") {
+  if (
+    session.mode === "interview" ||
+    session.mode === "mock"
+  ) {
     parts.push(
       `The user is in a ${session.mode} interview for the role "${session.role || ""}" at "${session.company || ""}".`
     );
 
     if (session.jobDescription) {
-      parts.push(`Job description:\n${session.jobDescription}`);
+      parts.push(
+        `Job description:\n${session.jobDescription}`
+      );
     }
   }
 
@@ -117,16 +203,16 @@ function buildSystemPrompt(session) {
   return parts.join("\n\n");
 }
 
-
-   //IMAGE PARSER
+// IMAGE PARSER
 function parseImage(dataUrl) {
   if (typeof dataUrl !== "string") {
     return null;
   }
 
-  const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/i.exec(
-    dataUrl
-  );
+  const match =
+    /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/i.exec(
+      dataUrl
+    );
 
   if (!match) {
     return null;
@@ -138,19 +224,14 @@ function parseImage(dataUrl) {
   };
 }
 
-
-   //POST /sessions/:sessionId/answers
+// POST /sessions/:sessionId/answers
 export async function askAnswer(req, res) {
   try {
-    if (!ai) {
-      return res.status(503).json({
-        success: false,
-        message: "GEMINI_API_KEY is not configured.",
-      });
-    }
-
     const session = await findOwnedSession(req);
     const userId = getUserId(req);
+
+    // ONLY THE LOGGED-IN USER'S GEMINI KEY
+    const ai = await getUserGeminiAI(userId);
 
     const {
       question,
@@ -160,7 +241,10 @@ export async function askAnswer(req, res) {
       mode,
     } = req.body || {};
 
-    if (typeof question !== "string" || !question.trim()) {
+    if (
+      typeof question !== "string" ||
+      !question.trim()
+    ) {
       return res.status(400).json({
         success: false,
         message: "Question is required.",
@@ -212,26 +296,43 @@ export async function askAnswer(req, res) {
       {
         text:
           (conversation
-            ? `${isReview ? "Call transcript" : "Recent conversation"}:\n${conversation.slice(isReview ? -12000 : -6000)}\n\n`
+            ? `${
+                isReview
+                  ? "Call transcript"
+                  : "Recent conversation"
+              }:\n${conversation.slice(
+                isReview ? -12000 : -6000
+              )}\n\n`
             : "") + `Question:\n${question.trim()}`,
       },
     ];
 
     if (imagePart) {
-      parts.push({ inlineData: imagePart });
+      parts.push({
+        inlineData: imagePart,
+      });
     }
 
     const startedAt = Date.now();
 
-    const response = await ai.models.generateContent({
+    // GEMINI REQUEST WITH AUTOMATIC RETRIES
+    const response = await generateContentWithRetry(ai, {
       model: AI_MODEL,
-      contents: [{ role: "user", parts }],
+
+      contents: [
+        {
+          role: "user",
+          parts,
+        },
+      ],
+
       config: {
         systemInstruction: buildSystemPrompt({
           ...session.toObject(),
           language: answerLanguage,
           reviewMode: isReview,
         }),
+
         temperature: 0.4,
       },
     });
@@ -272,13 +373,14 @@ export async function askAnswer(req, res) {
       success: false,
       message: error.statusCode
         ? error.message
-        : "Unable to generate an answer right now.",
+        : error.status === 503 || error.status === 429
+          ? "Gemini is temporarily busy. Please try again shortly."
+          : "Unable to generate an answer right now.",
     });
   }
 }
 
-
-  // GET /sessions/:sessionId/answers
+// GET /sessions/:sessionId/answers
 export async function listAnswers(req, res) {
   try {
     const session = await findOwnedSession(req);
@@ -303,13 +405,14 @@ export async function listAnswers(req, res) {
 
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.statusCode ? error.message : "Unable to load answers.",
+      message: error.statusCode
+        ? error.message
+        : "Unable to load answers.",
     });
   }
 }
 
-
-   //POST /sessions/:sessionId/transcript
+// POST /sessions/:sessionId/transcript
 export async function saveTranscript(req, res) {
   try {
     const session = await findOwnedSession(req);
@@ -323,7 +426,9 @@ export async function saveTranscript(req, res) {
       });
     }
 
-    const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
+    const lines = Array.isArray(req.body?.lines)
+      ? req.body.lines
+      : [];
 
     if (lines.length > 50) {
       return res.status(400).json({
@@ -333,7 +438,11 @@ export async function saveTranscript(req, res) {
     }
 
     const docs = lines
-      .filter((line) => typeof line === "string" && line.trim().length > 0)
+      .filter(
+        (line) =>
+          typeof line === "string" &&
+          line.trim().length > 0
+      )
       .map((text) => ({
         sessionId: session._id,
         userId,
@@ -358,12 +467,14 @@ export async function saveTranscript(req, res) {
 
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.statusCode ? error.message : "Unable to save transcript.",
+      message: error.statusCode
+        ? error.message
+        : "Unable to save transcript.",
     });
   }
 }
 
-//  GET /sessions/:sessionId/transcript
+// GET /sessions/:sessionId/transcript
 export async function listTranscript(req, res) {
   try {
     const session = await findOwnedSession(req);
@@ -387,74 +498,99 @@ export async function listTranscript(req, res) {
 
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.statusCode ? error.message : "Unable to load transcript.",
+      message: error.statusCode
+        ? error.message
+        : "Unable to load transcript.",
     });
   }
 }
 
-/* POST /sessions/:sessionId/transcribe
-   Tab audio chunk -> text
- */
+// POST /sessions/:sessionId/transcribe
+// Tab audio chunk -> text
 export async function transcribeAudio(req, res) {
   try {
-    if (!ai) {
-      return res.status(503).json({
+    await findOwnedSession(req);
+
+    const userId = getUserId(req);
+
+    // ONLY THE LOGGED-IN USER'S GEMINI KEY
+    const ai = await getUserGeminiAI(userId);
+
+    const {
+      audio,
+      mimeType = "audio/webm",
+      language = "en",
+    } = req.body || {};
+
+    if (typeof audio !== "string" || !audio) {
+      return res.status(400).json({
         success: false,
-        message: "GEMINI_API_KEY is not configured.",
+        message: "Audio is required.",
       });
     }
 
-    await findOwnedSession(req);
-
-    const { audio, mimeType = "audio/webm", language = "en" } = req.body || {};
-
-    if (typeof audio !== "string" || !audio) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Audio is required." });
-    }
-
     if (audio.length > 900000) {
-      return res
-        .status(413)
-        .json({ success: false, message: "Audio chunk is too large." });
+      return res.status(413).json({
+        success: false,
+        message: "Audio chunk is too large.",
+      });
     }
 
     if (!/^audio\/(webm|ogg|mp4|mpeg|wav)$/i.test(mimeType)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Unsupported audio type." });
+      return res.status(400).json({
+        success: false,
+        message: "Unsupported audio type.",
+      });
     }
 
     const romanOut = language === "ur-roman";
     const spokenLanguage = romanOut ? "ur" : language;
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(ai, {
       model: AI_MODEL,
+
       contents: [
         {
           role: "user",
+
           parts: [
             {
               text:
-                `Transcribe the speech in this audio verbatim. Language code: ${String(spokenLanguage).slice(0, 8)}. ` +
+                `Transcribe the speech in this audio verbatim. Language code: ${String(
+                  spokenLanguage
+                ).slice(0, 8)}. ` +
                 (romanOut
-                  ? `Write the transcript in Roman Urdu (Urdu in English letters), not Urdu script. `
-                  : ``) +
-                `Add normal punctuation. Output only the transcript text. ` +
-                `If there is no clear human speech, output exactly: NO_SPEECH`,
+                  ? "Write the transcript in Roman Urdu (Urdu in English letters), not Urdu script. "
+                  : "") +
+                "Add normal punctuation. Output only the transcript text. " +
+                "If there is no clear human speech, output exactly: NO_SPEECH",
             },
-            { inlineData: { mimeType, data: audio } },
+
+            {
+              inlineData: {
+                mimeType,
+                data: audio,
+              },
+            },
           ],
         },
       ],
-      config: { temperature: 0 },
+
+      config: {
+        temperature: 0,
+      },
     });
 
     let text = (response.text || "").trim();
-    if (!text || /NO_SPEECH/i.test(text)) text = "";
 
-    return res.status(200).json({ success: true, text });
+    if (!text || /NO_SPEECH/i.test(text)) {
+      text = "";
+    }
+
+    return res.status(200).json({
+      success: true,
+      text,
+    });
   } catch (error) {
     console.error("transcribeAudio failed:", error);
 
@@ -467,32 +603,37 @@ export async function transcribeAudio(req, res) {
   }
 }
 
-/*  POST /sessions/:sessionId/romanize
-   Urdu script -> Roman Urdu*/
+// POST /sessions/:sessionId/romanize
+// Urdu script -> Roman Urdu
 export async function romanizeText(req, res) {
   try {
-    if (!ai) {
-      return res.status(503).json({
-        success: false,
-        message: "GEMINI_API_KEY is not configured.",
-      });
-    }
-
     await findOwnedSession(req);
+
+    const userId = getUserId(req);
+
+    // ONLY THE LOGGED-IN USER'S GEMINI KEY
+    const ai = await getUserGeminiAI(userId);
 
     const { text } = req.body || {};
 
-    if (typeof text !== "string" || !text.trim() || text.length > 2000) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Valid text is required." });
+    if (
+      typeof text !== "string" ||
+      !text.trim() ||
+      text.length > 2000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid text is required.",
+      });
     }
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(ai, {
       model: AI_MODEL,
+
       contents: [
         {
           role: "user",
+
           parts: [
             {
               text:
@@ -504,7 +645,10 @@ export async function romanizeText(req, res) {
           ],
         },
       ],
-      config: { temperature: 0 },
+
+      config: {
+        temperature: 0,
+      },
     });
 
     return res.status(200).json({
@@ -516,7 +660,9 @@ export async function romanizeText(req, res) {
 
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.statusCode ? error.message : "Unable to convert text.",
+      message: error.statusCode
+        ? error.message
+        : "Unable to convert text.",
     });
   }
 }
